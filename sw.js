@@ -1,6 +1,6 @@
 // Polywerx offline helper. It keeps a copy of the app on this computer so the installed app
 // opens without internet, and it fetches the newest version whenever you're online.
-const VERSION = "pwx-7";
+const VERSION = "pwx-8";
 const SHELL = ["./", "index.html", "guide.pdf", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/favicon-32.png"];
 // the 3D engine and its add-ons come from these sites; a copy is kept after the first visit
 const LIBS = /^https:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
@@ -23,6 +23,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout((
 self.addEventListener("fetch", e => {
   const r = e.request; if (r.method !== "GET") return;
   const url = new URL(r.url);
+  if (url.origin === self.location.origin && url.pathname.includes("/sketch3d/")) return;   // Sketch to 3D is a separate app: leave it alone
   if (url.origin === self.location.origin) {
     if (r.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("index.html")) {   // the app itself: newest when online
       const saved = () => caches.match("index.html").then(m => m || caches.match("./"));
