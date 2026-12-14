@@ -48,7 +48,7 @@ label.line{display:flex;align-items:center;margin-top:10px;cursor:pointer}
       <b>Drop a .glb or .gltf here</b>
       <span class="hint">or click to pick one. For a .gltf, pick its .bin and texture files along with it.</span>
     </div>
-    <input id="file" type="file" multiple accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.ktx2" hidden>
+    <input id="file" type="file" multiple hidden>
 
     <div class="ed">
       <label for="units">Model units</label>
@@ -124,7 +124,8 @@ function status(t) { $('status').textContent = t; }
 async function openFiles(list) {
   const files = [...list];
   const main = files.find(f => /\.glb$/i.test(f.name)) || files.find(f => /\.gltf$/i.test(f.name));
-  if (!main) { status('Please pick a .glb or .gltf file.'); return; }
+  if (!main) { status('That file is a ' + (files[0].name.split('.').pop() || 'unknown') + ' file. This page reads .glb and .gltf files only.'); return; }
+  parts = []; placed = []; holder.clear(); $('go').disabled = true; $('size').textContent = 'No model loaded';
   fileBase = main.name.replace(/\.(glb|gltf)$/i, '');
   status('Reading ' + main.name + '...');
   const urls = new Map(files.map(f => [f.name.toLowerCase(), URL.createObjectURL(f)]));
@@ -135,17 +136,65 @@ async function openFiles(list) {
     return urls.get(name) || u;
   });
   const loader = new GLTFLoader(manager).setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+  const isGLB = /\.glb$/i.test(main.name);
   try {
-    const gltf = await loader.loadAsync(urls.get(main.name.toLowerCase()));
+    const raw = await main.arrayBuffer();
+    const data = isGLB ? cleanGLB(raw) : JSON.stringify(cleanJSON(JSON.parse(new TextDecoder().decode(raw))));
+    const gltf = await loader.parseAsync(data, '');
     collect(gltf.scene);
     if (!parts.length) { status('No solid shapes found in that file.'); return; }
-    const missing = /\.gltf$/i.test(main.name) && files.length === 1 ? ' If parts look wrong, pick the .bin file too.' : '';
-    status('Loaded ' + parts.length + ' part' + (parts.length > 1 ? 's' : '') + '.' + missing);
+    status('Loaded ' + parts.length + ' part' + (parts.length > 1 ? 's' : '') + '.');
     rebuild(true);
   } catch (e) {
     console.error(e);
-    status(/\.gltf$/i.test(main.name) ? 'Could not read it. A .gltf usually needs its .bin file: pick both together.' : 'Could not read that file: ' + e.message);
+    const needBin = !isGLB && files.length === 1 && /load|fetch|buffer|uri/i.test(String(e.message));
+    status(needBin ? 'This .gltf needs its .bin file. Pick or drop both together.' : "Couldn't read that file. The reason given: " + (e.message || e));
   }
+}
+
+// Only the shapes and colors matter for printing, so textures and fancy material
+// extras are removed before loading. That way a missing or unusual texture can't stop the import.
+const KEEP_EXT = new Set(['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_mesh_quantization', 'EXT_mesh_gpu_instancing']);
+function cleanJSON(j) {
+  for (const m of j.materials || []) {
+    const sg = m.extensions?.KHR_materials_pbrSpecularGlossiness;
+    const base = (sg && sg.diffuseFactor) || m.pbrMetallicRoughness?.baseColorFactor || [1, 1, 1, 1];
+    m.pbrMetallicRoughness = { baseColorFactor: base, metallicFactor: 0, roughnessFactor: 1 };
+    delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; delete m.extensions;
+  }
+  delete j.images; delete j.textures; delete j.samplers;
+  j.extensionsUsed = (j.extensionsUsed || []).filter(e => KEEP_EXT.has(e));
+  j.extensionsRequired = (j.extensionsRequired || []).filter(e => KEEP_EXT.has(e));
+  for (const n of j.nodes || []) if (n.extensions) for (const k in n.extensions) if (!KEEP_EXT.has(k)) delete n.extensions[k];
+  delete j.extensions;
+  return j;
+}
+function cleanGLB(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546C67) {   // not binary glTF: maybe a .gltf renamed to .glb
+    return JSON.stringify(cleanJSON(JSON.parse(new TextDecoder().decode(buf))));
+  }
+  let off = 12, json = null; const rest = [];
+  while (off + 8 <= buf.byteLength) {
+    const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+    const chunk = buf.slice(off + 8, off + 8 + len);
+    if (type === 0x4E4F534A && !json) json = JSON.parse(new TextDecoder().decode(chunk)); else rest.push([type, chunk]);
+    off += 8 + len;
+  }
+  if (!json) throw new Error('No scene data found inside this .glb');
+  let jb = new TextEncoder().encode(JSON.stringify(cleanJSON(json)));
+  const pad = (4 - jb.length % 4) % 4;
+  const jp = new Uint8Array(jb.length + pad).fill(0x20); jp.set(jb); jb = jp;
+  const total = 12 + 8 + jb.length + rest.reduce((a, [, c]) => a + 8 + c.byteLength + ((4 - c.byteLength % 4) % 4), 0);
+  const out = new Uint8Array(total), ov = new DataView(out.buffer);
+  ov.setUint32(0, 0x46546C67, true); ov.setUint32(4, 2, true); ov.setUint32(8, total, true);
+  ov.setUint32(12, jb.length, true); ov.setUint32(16, 0x4E4F534A, true); out.set(jb, 20);
+  let o = 20 + jb.length;
+  for (const [type, c] of rest) {
+    const p = (4 - c.byteLength % 4) % 4;
+    ov.setUint32(o, c.byteLength + p, true); ov.setUint32(o + 4, type, true); out.set(new Uint8Array(c), o + 8); o += 8 + c.byteLength + p;
+  }
+  return out.buffer;
 }
 
 function collect(root) {
@@ -160,11 +209,15 @@ function collect(root) {
     const idx = i => src.index ? src.index.getX(i) : i;
     // positions in world space, posed if skinned
     const P = src.attributes.position;
+    const instances = o.isInstancedMesh ? o.count : 1;
+    for (let inst = 0; inst < instances; inst++) {
+    const mw = o.matrixWorld.clone();
+    if (o.isInstancedMesh) { const im = new THREE.Matrix4(); o.getMatrixAt(inst, im); mw.multiply(im); }
     const world = new Float32Array(P.count * 3);
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i);
       if (o.isSkinnedMesh) o.applyBoneTransform(i, v);
-      v.applyMatrix4(o.matrixWorld);
+      v.applyMatrix4(mw);
       world.set([v.x, v.y, v.z], i * 3);
     }
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -177,10 +230,11 @@ function collect(root) {
       tri.forEach((k, j) => { pos[j * 3] = world[k * 3]; pos[j * 3 + 1] = world[k * 3 + 1]; pos[j * 3 + 2] = world[k * 3 + 2]; });
       let geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      if (o.matrixWorld.determinant() < 0) flip(geo);
+      if (mw.determinant() < 0) flip(geo);
       geo = mergeVertices(geo, 1e-6);
       const m = mats[g.materialIndex] || mats[0];
       parts.push({ name: o.name || 'Part ' + (parts.length + 1), geo, color: m?.color ? m.color.clone() : new THREE.Color(0xcccccc) });
+    }
     }
   });
 }

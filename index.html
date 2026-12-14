@@ -362,7 +362,7 @@ body.sf #sfExit:hover{background:#f0a050}
 <input type="file" id="fileRef" accept="image/*" multiple hidden>
 <div id="spMenu"></div>
 <input type="file" id="fileScene" accept=".json,application/json" hidden>
-<input type="file" id="fileObj" accept=".obj,.stl" hidden>
+<input type="file" id="fileObj" accept=".obj,.stl,.glb,.gltf" hidden>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script type="importmap">
@@ -3526,6 +3526,7 @@ function bakeSelected() {
       }, 30);
     } }]);
 }
+function openGltf3mf() { window.open('https://milowerx-media.github.io/Polywerx/gltf3mf/', '_blank', 'noopener'); }
 async function readImportFile(f) {
   const name = f.name.replace(/\.(stl|obj)$/i, '');
   if (/\.stl$/i.test(f.name)) {
@@ -3543,7 +3544,8 @@ async function readImportFile(f) {
     if (missing) { projectUV(o, 'box'); refreshGeometry(o); }
     sel.objects = [o.id]; onSelChanged(); frameSelection(false); commit('Import OBJ'); try { sfAfterLoad(); } catch (e2) { }
     toast(`Imported ${pm.verts.length} verts, ${pm.faces.length} faces${missing ? ' (no UVs in file, box-projected)' : ''}.`);
-  } else toast('Polywerx can import .stl and .obj files.');
+  } else if (/\.(glb|gltf)$/i.test(f.name)) { toast('glTF files go through the converter: File › glTF to 3MF Converter. Opening it in a new tab now.'); openGltf3mf(); }
+  else toast('Polywerx can import .stl and .obj files.');
 }
 
 /* ============================================================
@@ -3840,6 +3842,7 @@ const ACTIONS = {
   'file.exportObj': { label: 'Export OBJ + textures (.zip)', fn: exportOBJ },
   'file.exportGlb': { label: 'Export GLB with rig (.zip)', fn: exportGLB },
   'file.exportStl': { label: 'Export STL (3D print)', fn: () => exportSTL() },
+  'file.gltf3mf': { label: 'glTF to 3MF Converter (opens in new tab)', fn: () => openGltf3mf() },
   'file.saveAs': { label: 'Save Scene As…', fn: () => saveSceneAs() },
   'edit.undo': { label: 'Undo', key: 'Ctrl+Z', fn: undo },
   'edit.redo': { label: 'Redo', key: 'Ctrl+Shift+Z', fn: redo },
@@ -3976,7 +3979,7 @@ const ACTIONS = {
 };
 for (const t of Object.keys(PRIMS)) ACTIONS['create.' + t] = { label: 'Polygon ' + PRIMS[t].label, fn: () => cmd.create(t) };
 const MENUS = [
-  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', '-', 'file.importRef', 'file.importObj', '-', 'file.exportObj', 'file.exportStl', 'file.exportGlb']],
+  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', '-', 'file.importRef', 'file.importObj', '-', 'file.exportObj', 'file.exportStl', 'file.exportGlb', '-', 'file.gltf3mf']],
   ['Edit', ['edit.undo', 'edit.redo', '-', 'edit.duplicate', 'edit.delete', '-', 'edit.selectAll', 'edit.deselect', 'edit.invert', 'edit.grow', '-', 'edit.parent', 'edit.unparent', '-', 'edit.hide', 'edit.showAll']],
   ['Modify', ['tool.select', 'tool.move', 'tool.rotate', 'tool.scale', 'tool.lasso', 'tool.sculpt', '-', 'mod.center', 'mod.pivotBase', 'mod.pivotOrigin', 'mod.freeze', 'mod.reset']],
   ['Create', ['#Polygon primitives', 'create.cube', 'create.sphere', 'create.cylinder', 'create.cone', 'create.plane', 'create.torus', '-', '#Practice', 'create.mannequin', '-', '#2D', 'create.drawing', 'draw.enter', '-', '#Lights', 'light.directional', 'light.point', 'light.spot', 'light.ambient', 'light.hemisphere', '-', '#Rigging', 'rig.joint']],
