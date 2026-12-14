@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>glTF to 3MF</title>
+<link rel="icon" href="../icons/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f6,#111317);--panel:light-dark(#ffffff,#1b1e24);--ink:light-dark(#16181d,#eceef2);--mute:light-dark(#5d6470,#9aa1ad);--line:light-dark(#dfe2e7,#2c3139);--acc:#d9672b;--view:#14171d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px max(3vw,12px);border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:22px;margin:0 12px 0 0;font-weight:700}
+header a{color:var(--mute);font-size:15px}
+.btn{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+main{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:14px;padding:14px max(3vw,12px)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+#drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;background:light-dark(#e9ebef,#0d0f13);border-radius:10px;border:2px dashed var(--line);cursor:pointer;text-align:center;padding:14px}
+#drop.over{border-color:var(--acc)}
+#drop b{font-size:18px}
+#vw{position:relative;height:min(72vh,720px);min-height:340px;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 35%,#34405a,var(--view) 70%)}
+#vw canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.tag{position:absolute;left:12px;top:10px;right:12px;color:#cfd6e4;font-size:15px;pointer-events:none}
+.ed{display:grid;grid-template-columns:9em minmax(0,1fr);gap:8px 10px;align-items:center;margin-top:14px}
+select,.ed input[type=number]{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%}
+.ck{width:24px;height:24px;accent-color:var(--acc);vertical-align:middle;margin-right:6px}
+label.line{display:flex;align-items:center;margin-top:10px;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.hint{color:var(--mute);font-size:14px;margin:8px 2px 0}
+#status{font-size:15px;margin:12px 2px 0;min-height:1.5em}
+#size{font-size:18px;font-weight:600;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>glTF to 3MF</h1>
+  <a href="../">Back to Polywerx</a>
+</header>
+<main>
+  <section class="card">
+    <div id="drop" tabindex="0" role="button" aria-label="Open a glTF or GLB file">
+      <b>Drop a .glb or .gltf here</b>
+      <span class="hint">or click to pick one. For a .gltf, pick its .bin and texture files along with it.</span>
+    </div>
+    <input id="file" type="file" multiple accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.ktx2" hidden>
+
+    <div class="ed">
+      <label for="units">Model units</label>
+      <select id="units">
+        <option value="1000">Meters (glTF standard)</option>
+        <option value="10">Centimeters</option>
+        <option value="1">Millimeters</option>
+        <option value="25.4">Inches</option>
+      </select>
+      <label for="mode">Size</label>
+      <select id="mode">
+        <option value="scale">Scale by percent</option>
+        <option value="height">Set height in mm</option>
+      </select>
+      <label for="amt" id="amtLbl">Scale %</label>
+      <input id="amt" type="number" value="100" min="0.01" step="any">
+    </div>
+
+    <label class="line"><input type="checkbox" class="ck" id="zup" checked>Stand it up for the printer (Y up to Z up)</label>
+    <label class="line"><input type="checkbox" class="ck" id="floor" checked>Put it on the build plate, centered</label>
+    <label class="line"><input type="checkbox" class="ck" id="sep">Keep each part as its own object</label>
+    <label class="line"><input type="checkbox" class="ck" id="col" checked>Include material colors</label>
+
+    <div id="size">No model loaded</div>
+    <div class="row">
+      <button class="btn pri" id="go" disabled>Download 3MF</button>
+    </div>
+    <div id="status" role="status"></div>
+    <p class="hint">Everything happens in your browser. Nothing is uploaded. Posed or rigged characters are saved in the pose they're in. Colors come from each material's base color; textures aren't carried over.</p>
+  </section>
+  <section id="vw"><div class="tag" id="tag">Drag to turn, scroll to zoom</div></section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $ = id => document.getElementById(id);
+const vw = $('vw');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+vw.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100000);
+camera.up.set(0, 0, 1);
+camera.position.set(250, -300, 220);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(1, -2, 3); scene.add(sun);
+let grid = null;
+const holder = new THREE.Group(); scene.add(holder);
+
+function resize() { const r = vw.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(vw); resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+// ---------- loading ----------
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+let parts = [];      // [{name, geo (world-space position-only BufferGeometry), color}]
+let fileBase = 'model';
+
+function status(t) { $('status').textContent = t; }
+
+async function openFiles(list) {
+  const files = [...list];
+  const main = files.find(f => /\.glb$/i.test(f.name)) || files.find(f => /\.gltf$/i.test(f.name));
+  if (!main) { status('Please pick a .glb or .gltf file.'); return; }
+  fileBase = main.name.replace(/\.(glb|gltf)$/i, '');
+  status('Reading ' + main.name + '...');
+  const urls = new Map(files.map(f => [f.name.toLowerCase(), URL.createObjectURL(f)]));
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(u => {
+    if (u.startsWith('blob:') || u.startsWith('data:')) return u;
+    const name = decodeURIComponent(u.split(/[\\/]/).pop().split('?')[0]).toLowerCase();
+    return urls.get(name) || u;
+  });
+  const loader = new GLTFLoader(manager).setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+  try {
+    const gltf = await loader.loadAsync(urls.get(main.name.toLowerCase()));
+    collect(gltf.scene);
+    if (!parts.length) { status('No solid shapes found in that file.'); return; }
+    const missing = /\.gltf$/i.test(main.name) && files.length === 1 ? ' If parts look wrong, pick the .bin file too.' : '';
+    status('Loaded ' + parts.length + ' part' + (parts.length > 1 ? 's' : '') + '.' + missing);
+    rebuild(true);
+  } catch (e) {
+    console.error(e);
+    status(/\.gltf$/i.test(main.name) ? 'Could not read it. A .gltf usually needs its .bin file: pick both together.' : 'Could not read that file: ' + e.message);
+  }
+}
+
+function collect(root) {
+  parts = [];
+  root.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    if (o.material && (Array.isArray(o.material) ? o.material : [o.material]).every(m => m.visible === false)) return;
+    const src = o.geometry;
+    const count = src.index ? src.index.count : src.attributes.position.count;
+    const idx = i => src.index ? src.index.getX(i) : i;
+    // positions in world space, posed if skinned
+    const P = src.attributes.position;
+    const world = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i);
+      if (o.isSkinnedMesh) o.applyBoneTransform(i, v);
+      v.applyMatrix4(o.matrixWorld);
+      world.set([v.x, v.y, v.z], i * 3);
+    }
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const groups = src.groups.length && Array.isArray(o.material) ? src.groups : [{ start: 0, count, materialIndex: 0 }];
+    for (const g of groups) {
+      const tri = [];
+      for (let i = g.start; i + 2 < g.start + g.count; i += 3) tri.push(idx(i), idx(i + 1), idx(i + 2));
+      if (!tri.length) continue;
+      const pos = new Float32Array(tri.length * 3);
+      tri.forEach((k, j) => { pos[j * 3] = world[k * 3]; pos[j * 3 + 1] = world[k * 3 + 1]; pos[j * 3 + 2] = world[k * 3 + 2]; });
+      let geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      if (o.matrixWorld.determinant() < 0) flip(geo);
+      geo = mergeVertices(geo, 1e-6);
+      const m = mats[g.materialIndex] || mats[0];
+      parts.push({ name: o.name || 'Part ' + (parts.length + 1), geo, color: m?.color ? m.color.clone() : new THREE.Color(0xcccccc) });
+    }
+  });
+}
+function flip(geo) { const p = geo.attributes.position.array; for (let i = 0; i < p.length; i += 9) for (let k = 0; k < 3; k++) { const t = p[i + 3 + k]; p[i + 3 + k] = p[i + 6 + k]; p[i + 6 + k] = t; } }
+
+// ---------- placing ----------
+let placed = [];  // [{name, geo (mm, Z up), color}]
+function settings() { return { u: +$('units').value, mode: $('mode').value, amt: Math.max(+$('amt').value || 0, 1e-6), zup: $('zup').checked, floor: $('floor').checked }; }
+
+function rebuild(frame) {
+  if (!parts.length) return;
+  const s = settings();
+  const m = new THREE.Matrix4().makeScale(s.u, s.u, s.u);
+  if (s.zup) m.premultiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+  placed = parts.map(p => ({ name: p.name, color: p.color, geo: p.geo.clone().applyMatrix4(m) }));
+  const box = new THREE.Box3(); placed.forEach(p => { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); });
+  const sz = box.getSize(new THREE.Vector3());
+  let k = s.mode === 'height' ? s.amt / Math.max(sz.z, 1e-9) : s.amt / 100;
+  const t = new THREE.Matrix4().makeScale(k, k, k);
+  if (s.floor) { const c = box.getCenter(new THREE.Vector3()); t.multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -box.min.z)); }
+  placed.forEach(p => { p.geo.applyMatrix4(t); p.geo.computeVertexNormals(); p.geo.computeBoundingBox(); });
+  const fb = new THREE.Box3(); placed.forEach(p => fb.union(p.geo.boundingBox));
+  const f = fb.getSize(new THREE.Vector3());
+  const tris = placed.reduce((a, p) => a + p.geo.index.count / 3, 0);
+  $('size').textContent = `${f.x.toFixed(1)} × ${f.y.toFixed(1)} × ${f.z.toFixed(1)} mm`;
+  $('tag').textContent = `${tris.toLocaleString()} triangles · drag to turn, scroll to zoom`;
+  $('go').disabled = false;
+  // preview
+  holder.clear();
+  placed.forEach(p => holder.add(new THREE.Mesh(p.geo, new THREE.MeshStandardMaterial({ color: $('col').checked ? p.color : 0xd9d2c5, roughness: .7, side: THREE.DoubleSide }))));
+  if (grid) scene.remove(grid);
+  const span = Math.max(f.x, f.y, 50);
+  const step = span > 400 ? 50 : span > 100 ? 10 : 5;
+  const gsize = Math.ceil(span * 1.4 / step) * step;
+  grid = new THREE.GridHelper(gsize, gsize / step, 0x7a8599, 0x3a4252); grid.rotation.x = Math.PI / 2;
+  grid.position.set((fb.min.x + fb.max.x) / 2, (fb.min.y + fb.max.y) / 2, fb.min.z); scene.add(grid);
+  if (frame) {
+    const c = fb.getCenter(new THREE.Vector3()); const r = Math.max(f.length(), 1);
+    controls.target.copy(c); camera.position.copy(c).add(new THREE.Vector3(.7, -1, .7).normalize().multiplyScalar(r * 1.4));
+    camera.near = r / 500; camera.far = r * 50; camera.updateProjectionMatrix();
+  }
+}
+
+// ---------- writing 3MF ----------
+const hex = c => '#' + c.getHexString().toUpperCase() + 'FF';
+const esc = s => s.replace(/[<>&"']/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[ch]));
+const num = n => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? '0' : String(r); };
+
+function meshXML(geos) {
+  const verts = [], tris = [];
+  let off = 0;
+  for (const { geo, pid } of geos) {
+    const p = geo.attributes.position.array, ix = geo.index.array;
+    for (let i = 0; i < p.length; i += 3) verts.push(`<vertex x="${num(p[i])}" y="${num(p[i + 1])}" z="${num(p[i + 2])}"/>`);
+    for (let i = 0; i < ix.length; i += 3) {
+      const a = ix[i], b = ix[i + 1], c = ix[i + 2];
+      if (a === b || b === c || a === c) continue;
+      tris.push(`<triangle v1="${a + off}" v2="${b + off}" v3="${c + off}"${pid != null ? ` pid="1" p1="${pid}"` : ''}/>`);
+    }
+    off += p.length / 3;
+  }
+  return `<mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh>`;
+}
+
+async function build3MF() {
+  const useCol = $('col').checked, sep = $('sep').checked;
+  // unique colors -> basematerials
+  const colors = [];
+  const pidOf = c => { const h = hex(c); let i = colors.indexOf(h); if (i < 0) { colors.push(h); i = colors.length - 1; } return i; };
+  const objs = [];
+  if (sep) placed.forEach(p => objs.push({ name: p.name, items: [{ geo: p.geo, pid: useCol ? pidOf(p.color) : null }] }));
+  else objs.push({ name: fileBase, items: placed.map(p => ({ geo: p.geo, pid: useCol ? pidOf(p.color) : null })) });
+  let res = '';
+  if (useCol) res += `<basematerials id="1">${colors.map((h, i) => `<base name="Color ${i + 1}" displaycolor="${h}"/>`).join('')}</basematerials>`;
+  const items = [];
+  objs.forEach((o, i) => {
+    const id = i + 2;
+    const pidAttr = useCol ? ` pid="1" pindex="${o.items[0].pid}"` : '';
+    res += `<object id="${id}" type="model" name="${esc(o.name)}"${pidAttr}>${meshXML(o.items)}</object>`;
+    items.push(`<item objectid="${id}"/>`);
+  });
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Polywerx glTF to 3MF</metadata><metadata name="Title">${esc(fileBase)}</metadata><resources>${res}</resources><build>${items.join('')}</build></model>`;
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`);
+  zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`);
+  zip.file('3D/3dmodel.model', model);
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 }, mimeType: 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml' });
+}
+window.__build3MF = build3MF;
+
+$('go').onclick = async () => {
+  $('go').disabled = true; status('Making the 3MF...');
+  try {
+    const blob = await build3MF();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileBase + '.3mf'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    status('Saved ' + fileBase + '.3mf (' + (blob.size / 1048576).toFixed(2) + ' MB).');
+  } catch (e) { console.error(e); status('Something went wrong: ' + e.message); }
+  $('go').disabled = false;
+};
+
+// ---------- UI ----------
+const drop = $('drop'), file = $('file');
+drop.onclick = () => file.click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } };
+file.onchange = () => { if (file.files.length) openFiles(file.files); file.value = ''; };
+['dragenter', 'dragover'].forEach(t => addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+addEventListener('drop', e => { if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
+$('mode').onchange = () => {
+  const h = $('mode').value === 'height';
+  $('amtLbl').textContent = h ? 'Height (mm)' : 'Scale %';
+  $('amt').value = 100;
+  rebuild(true);
+};
+['units', 'zup', 'floor'].forEach(id => $(id).onchange = () => rebuild(true));
+$('amt').oninput = () => rebuild(false);
+$('amt').onchange = () => rebuild(true);
+$('col').onchange = () => rebuild(false);
+window.__openFiles = openFiles;
+</script>
+</body>
+</html>
