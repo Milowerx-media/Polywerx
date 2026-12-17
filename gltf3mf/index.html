@@ -35,6 +35,7 @@ label.line{display:flex;align-items:center;margin-top:10px;cursor:pointer}
 .hint{color:var(--mute);font-size:14px;margin:8px 2px 0}
 #status{font-size:15px;margin:12px 2px 0;min-height:1.5em}
 
+.sw input[type=color]{width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:none;padding:2px;cursor:pointer}
 .sw{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.sw span{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}.sw i{width:26px;height:26px;border-radius:6px;border:1px solid var(--line);display:inline-block}
 .tag{text-shadow:0 1px 3px #000}
 #size{font-size:18px;font-weight:600;margin-top:12px}
@@ -76,12 +77,20 @@ label.line{display:flex;align-items:center;margin-top:10px;cursor:pointer}
     <div class="ed">
       <label for="col">Colors</label>
       <select id="col">
-        <option value="paint">Paint filament colors</option>
-        <option value="off">One color (no paint)</option>
+        <option value="mine">Match my filament colors</option>
+        <option value="auto">Pick the best colors for me</option>
+        <option value="off">One color</option>
       </select>
       <label for="ncol" id="ncolLbl">How many</label>
       <input id="ncol" type="number" value="4" min="1" max="16" step="1">
+      <label for="fmt">Save colors as</label>
+      <select id="fmt">
+        <option value="groups">Model colors (slicer asks how to map them)</option>
+        <option value="paint">Pre-painted filament 1, 2, 3...</option>
+      </select>
     </div>
+    <div id="fil" class="sw"></div>
+    <p class="hint" id="filHint">Set these to the filaments loaded in your printer. Every spot on the model gets the closest one.</p>
     <div id="sw" class="sw"></div>
 
     <div id="size">No model loaded</div>
@@ -89,7 +98,7 @@ label.line{display:flex;align-items:center;margin-top:10px;cursor:pointer}
       <button class="btn pri" id="go" disabled>Download 3MF</button>
     </div>
     <div id="status" role="status"></div>
-    <p class="hint">Colors come from the model's textures, vertex colors or material colors, and get boiled down to the number of filaments you pick. In Bambu Studio, Orca or PrusaSlicer they arrive already painted as filament 1, 2, 3 and so on: set those filament slots to the matching colors. Detail is limited by how many triangles the model has.</p>
+    <p class="hint">Colors come from the model's textures, vertex colors or material colors. The 3MF only ever holds the colors shown above. Color edges follow the model's triangles, so a low-detail model gets blocky color edges.</p>
     <p class="hint">Everything happens in your browser. Nothing is uploaded. Posed or rigged characters are saved in the pose they're in.</p>
   </section>
   <section id="vw"><div class="tag" id="tag">Drag to turn, scroll to zoom</div></section>
@@ -348,6 +357,7 @@ const hex2 = x => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).pad
 
 function quantize() {
   const k = Math.max(1, Math.min(16, Math.round(+$('ncol').value || 1)));
+  if ($('col').value === 'mine') return matchMine(k);
   const all = [];   // [part, t, lab, area, rgb]
   let total = 0;
   for (const p of parts) {
@@ -402,9 +412,39 @@ function quantize() {
   all.forEach((e, i) => { e.p.labels[e.t] = remap.get(lab[i]); });
   showSwatches();
 }
+// ---------- matching the filaments the person has loaded ----------
+const DEF_FIL = ['#FFFFFF', '#111111', '#D62828', '#1D4ED8', '#F2C200', '#2A9D3F', '#F77F00', '#7B2CBF', '#8D5524', '#9CA3AF', '#FF69B4', '#00B4D8', '#E9C46A', '#264653', '#E76F51', '#6A994E'];
+let myFil = (() => { try { const a = JSON.parse(localStorage.getItem('pwx-gltf3mf-fil')); if (Array.isArray(a)) return a; } catch (e) { } return DEF_FIL.slice(0, 4); })();
+function showFilaments() {
+  const k = Math.max(1, Math.min(16, Math.round(+$('ncol').value || 1)));
+  while (myFil.length < k) myFil.push(DEF_FIL[myFil.length] || '#888888');
+  const on = $('col').value === 'mine';
+  $('fil').style.display = $('filHint').style.display = on ? '' : 'none';
+  $('fil').innerHTML = on ? myFil.slice(0, k).map((c, i) => `<span><input type="color" value="${c.toLowerCase()}" data-i="${i}" aria-label="Filament ${i + 1}">${i + 1}</span>`).join('') : '';
+  $('fil').querySelectorAll('input').forEach(inp => inp.onchange = () => {
+    myFil[+inp.dataset.i] = inp.value.toUpperCase();
+    try { localStorage.setItem('pwx-gltf3mf-fil', JSON.stringify(myFil)); } catch (e) { }
+    if (parts.length) { quantize(); paintPreview(); }
+  });
+}
+function matchMine(k) {
+  const fil = myFil.slice(0, k).map(h => { const c = new THREE.Color(h); const r = toSRGB(c.r), g = toSRGB(c.g), b = toSRGB(c.b); return { hex: h.toUpperCase(), lab: oklab(r, g, b), a: 0 }; });
+  let total = 0;
+  for (const p of parts) {
+    const nt = p.triCol.length / 3;
+    for (let t = 0; t < nt; t++) {
+      const L = oklab(p.triCol[t * 3], p.triCol[t * 3 + 1], p.triCol[t * 3 + 2]);
+      let bi = 0, bd = Infinity;
+      for (let c = 0; c < fil.length; c++) { const d = (L[0] - fil[c].lab[0]) ** 2 + (L[1] - fil[c].lab[1]) ** 2 + (L[2] - fil[c].lab[2]) ** 2; if (d < bd) { bd = d; bi = c; } }
+      p.labels[t] = bi; const a = triArea(p.geo, t) + 1e-12; fil[bi].a += a; total += a;
+    }
+  }
+  palette = fil.map(f => ({ hex: f.hex, share: f.a / total }));
+  showSwatches();
+}
 function showSwatches() {
-  const on = $('col').value === 'paint';
-  $('sw').innerHTML = on ? palette.map((c, i) => `<span title="${c.hex}"><i style="background:${c.hex}"></i>${i + 1}: ${Math.max(c.share * 100, 0.1).toFixed(c.share < 0.1 ? 1 : 0)}%</span>`).join('') : '';
+  const on = $('col').value !== 'off';
+  $('sw').innerHTML = on ? palette.map((c, i) => c.share <= 0 ? '' : `<span title="${c.hex}"><i style="background:${c.hex}"></i>${i + 1}: ${Math.max(c.share * 100, 0.1).toFixed(c.share < 0.1 ? 1 : 0)}%</span>`).join('') : '';
 }
 
 // ---------- placing ----------
@@ -445,7 +485,7 @@ function rebuild(frame) {
 function paintPreview() {
   holder.children.forEach(c => c.geometry.dispose());
   holder.clear();
-  const on = $('col').value === 'paint';
+  const on = $('col').value !== 'off';
   const cols = palette.map(c => new THREE.Color(c.hex));
   for (const p of placed) {
     const g = p.geo.toNonIndexed(); g.computeVertexNormals();
@@ -466,7 +506,7 @@ const num = n => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) 
 // PrusaSlicer / Bambu Studio / Orca paint code for a whole triangle painted with filament n (1..16)
 const paintCode = n => n <= 2 ? String(n << 2) : (n - 3).toString(16).toUpperCase() + 'C';
 
-function meshXML(items, paint) {
+function meshXML(items, paint, groups) {
   const verts = [], tris = [];
   let off = 0;
   for (const p of items) {
@@ -476,7 +516,8 @@ function meshXML(items, paint) {
       const a = ix[i], b = ix[i + 1], c = ix[i + 2];
       if (a === b || b === c || a === c) continue;
       let extra = '';
-      if (paint) { const n = labels[t] + 1, code = paintCode(n); extra = ` pid="1" p1="${labels[t]}" paint_color="${code}" slic3rpe:mmu_segmentation="${code}"`; }
+      if (paint) { const code = paintCode(labels[t] + 1); extra = ` paint_color="${code}" slic3rpe:mmu_segmentation="${code}"`; }
+      else if (groups) extra = ` pid="1" p1="${labels[t]}"`;
       tris.push(`<triangle v1="${a + off}" v2="${b + off}" v3="${c + off}"${extra}/>`);
     }
     off += pos.length / 3;
@@ -485,18 +526,19 @@ function meshXML(items, paint) {
 }
 
 async function build3MF() {
-  const on = $('col').value === 'paint' && palette.length > 0, sep = $('sep').checked;
-  const paint = on && palette.length > 1;
+  const on = $('col').value !== 'off' && palette.length > 0, sep = $('sep').checked;
+  const paint = on && palette.length > 1 && $('fmt').value === 'paint';
+  const groupsOn = on && !paint;
   const groups = sep ? placed.map(p => ({ name: p.name, items: [p] })) : [{ name: fileBase, items: placed }];
   let res = '';
-  if (on) res += `<basematerials id="1">${palette.map((c, i) => `<base name="Filament ${i + 1}" displaycolor="${c.hex}FF"/>`).join('')}</basematerials>`;
+  if (groupsOn) res += `<m:colorgroup id="1">${palette.map(c => `<m:color color="${c.hex}FF"/>`).join('')}</m:colorgroup>`;
   const items = [];
   groups.forEach((o, i) => {
     const id = i + 2;
-    res += `<object id="${id}" type="model" name="${esc(o.name)}"${on ? ' pid="1" pindex="0"' : ''}>${meshXML(o.items, paint)}</object>`;
+    res += `<object id="${id}" type="model" name="${esc(o.name)}"${groupsOn ? ' pid="1" pindex="0"' : ''}>${meshXML(o.items, paint, groupsOn)}</object>`;
     items.push(`<item objectid="${id}"/>`);
   });
-  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"><metadata name="Application">Polywerx glTF to 3MF</metadata><metadata name="Title">${esc(fileBase)}</metadata><resources>${res}</resources><build>${items.join('')}</build></model>`;
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"><metadata name="Application">Polywerx glTF to 3MF</metadata><metadata name="Title">${esc(fileBase)}</metadata><resources>${res}</resources><build>${items.join('')}</build></model>`;
   const zip = new JSZip();
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`);
   zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`);
@@ -532,8 +574,9 @@ $('mode').onchange = () => {
 ['units', 'zup', 'floor'].forEach(id => $(id).onchange = () => rebuild(true));
 $('amt').oninput = () => rebuild(false);
 $('amt').onchange = () => rebuild(true);
-$('col').onchange = () => { const on = $('col').value === 'paint'; $('ncol').disabled = !on; showSwatches(); paintPreview(); };
-$('ncol').onchange = () => { if (parts.length) { quantize(); paintPreview(); } };
+$('col').onchange = () => { const on = $('col').value !== 'off'; $('ncol').disabled = $('fmt').disabled = !on; showFilaments(); if (parts.length) { if (on) quantize(); else showSwatches(); paintPreview(); } };
+$('ncol').onchange = () => { showFilaments(); if (parts.length) { quantize(); paintPreview(); } };
+showFilaments();
 window.__openFiles = openFiles;
 </script>
 </body>
