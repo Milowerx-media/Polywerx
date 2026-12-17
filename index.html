@@ -372,6 +372,7 @@ body.sf #sfExit:hover{background:#f0a050}
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -804,7 +805,7 @@ function buildGeometry(o) {
   const pm = o.pm, hid = o.hidden && o.hidden.size ? o.hidden : null, tris = pm.faces.map((f, fi) => hid && hid.has(fi) ? [] : triangulateFace(pm, f));
   const { pos, nrm } = cornerArrays(pm, tris, o.smoothAngle);
   const uv = [], col = [], skI = [], skW = [], triFace = [], cornerVert = [];
-  const colorFn = o._colorFn;
+  const colorFn = o._colorFn || (o.vcol && o.vcol.length === pm.verts.length * 3 ? (vi => [o.vcol[vi * 3], o.vcol[vi * 3 + 1], o.vcol[vi * 3 + 2]]) : null);
   pm.faces.forEach((f, fi) => {
     for (const t of tris[fi]) {
       triFace.push(fi);
@@ -966,10 +967,10 @@ function checkerURL() {
 function makeMaterial(o) {
   if (o.draw2d) return makeDrawMaterial(o);
   if (o.ref) return makeRefMaterial(o);
-  const m = o.mat, weights = !!o._colorFn;
+  const m = o.mat, weights = !!o._colorFn, vc = !weights && !!(o.vcol && o.vcol.length === o.pm.verts.length * 3);
   const mat = new THREE.MeshStandardMaterial({
     color: weights ? '#ffffff' : m.color, roughness: m.roughness, metalness: m.metalness, emissive: weights ? '#000000' : m.emissive,
-    side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide, vertexColors: weights,
+    side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide, vertexColors: weights || vc,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
   });
   if (!weights && m.texId && display.mode === 'textured') { const t = makeTexture(m.texId, m.repeat); if (t) mat.map = t; }
@@ -991,7 +992,7 @@ function refreshMaterial(o) {
 /* ---------- Object creation ---------- */
 function newId() { return 'n' + (idCounter++); }
 function makeMeshObject(rec) {
-  const o = { id: rec.id || newId(), name: rec.name, kind: 'mesh', parentId: rec.parentId || null, pm: rec.pm, prim: rec.prim || null, smoothAngle: rec.smoothAngle ?? 60, mat: Object.assign(defaultMat(), rec.mat || {}), skin: rec.skin || null, shapes: rec.shapes || [], hidden: new Set(rec.hidden || []), layers: rec.layers ? JSON.parse(JSON.stringify(rec.layers)) : [], activeLayer: rec.activeLayer ?? -1, anim: rec.anim ? JSON.parse(JSON.stringify(rec.anim)) : null, draw2d: rec.draw2d ? JSON.parse(JSON.stringify(rec.draw2d)) : null, ref: rec.ref ? { ...rec.ref } : null, faceRig: rec.faceRig ? JSON.parse(JSON.stringify(rec.faceRig)) : null };
+  const o = { id: rec.id || newId(), name: rec.name, kind: 'mesh', parentId: rec.parentId || null, pm: rec.pm, prim: rec.prim || null, smoothAngle: rec.smoothAngle ?? 60, mat: Object.assign(defaultMat(), rec.mat || {}), skin: rec.skin || null, shapes: rec.shapes || [], hidden: new Set(rec.hidden || []), layers: rec.layers ? JSON.parse(JSON.stringify(rec.layers)) : [], activeLayer: rec.activeLayer ?? -1, anim: rec.anim ? JSON.parse(JSON.stringify(rec.anim)) : null, draw2d: rec.draw2d ? JSON.parse(JSON.stringify(rec.draw2d)) : null, ref: rec.ref ? { ...rec.ref } : null, faceRig: rec.faceRig ? JSON.parse(JSON.stringify(rec.faceRig)) : null, vcol: rec.vcol || null };
   o.node = buildMeshNode(o);
   objects.push(o);
   return o;
@@ -3526,6 +3527,146 @@ function bakeSelected() {
       }, 30);
     } }]);
 }
+/* ---------- GLB / glTF import: meshes, colours, textures, rig and animation ---------- */
+function gltfImageURL(img) {
+  if (!img) return null;
+  const c = document.createElement('canvas'); c.width = img.width || img.naturalWidth; c.height = img.height || img.naturalHeight;
+  if (!c.width || !c.height) return null;
+  c.getContext('2d').drawImage(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+async function importGLB(f) {
+  const prog = showProgress('Importing ' + f.name);
+  let gltf;
+  try {
+    const buf = /\.gltf$/i.test(f.name) ? await f.text() : await f.arrayBuffer();
+    gltf = await new GLTFLoader().parseAsync(buf, '');
+  } catch (e) { hideModal(); console.error(e); toast('Could not read that glTF file: ' + (e.message || e) + (/\.gltf$/i.test(f.name) ? ' (a .gltf that uses separate .bin or image files will not load here; export a .glb instead)' : '')); return; }
+  try {
+    if (shapeEdit) endShapeEdit();
+    if (tool === 'sculpt' || tool === 'lasso') setTool('select');
+    if (sel.mode !== 'object') setMode('object');
+    const root = gltf.scene; root.updateMatrixWorld(true);
+    const base = f.name.replace(/\.(glb|gltf)$/i, '').replace(/[^\w]/g, '_') || 'imported';
+    // size, for joint display
+    const box = new THREE.Box3().setFromObject(root), size = box.getSize(V()), tall = Math.max(size.x, size.y, size.z) || 1;
+    // joints from every bone, keeping the hierarchy
+    const jointOf = new Map(), made = [];
+    const bones = []; root.traverse(n => { if (n.isBone) bones.push(n); });
+    for (const b of bones) {
+      if (jointOf.has(b)) continue;
+      const chain = []; for (let n = b; n && n.isBone && !jointOf.has(n); n = n.parent) chain.unshift(n);
+      for (const n of chain) {
+        const pj = n.parent && n.parent.isBone ? jointOf.get(n.parent) : null;
+        const j = makeJointObject({ name: uniqueName((n.name || 'joint').replace(/[^\w]/g, '_') + '_'), parentId: pj ? pj.id : null, radius: r6(tall * 0.018) });
+        (pj ? pj.node : scene).add(j.node);
+        if (pj) { j.node.position.copy(n.position); j.node.quaternion.copy(n.quaternion); j.node.scale.copy(n.scale); }
+        else n.matrixWorld.decompose(j.node.position, j.node.quaternion, j.node.scale);
+        j.node.updateMatrixWorld(true);
+        jointOf.set(n, j); made.push(j);
+      }
+    }
+    // meshes
+    const meshes = []; root.traverse(n => { if (n.isMesh) meshes.push(n); });
+    const newMeshes = [];
+    let tris = 0;
+    for (const m of meshes) {
+      const g = m.geometry, P = g.attributes.position; if (!P) continue;
+      const UV = g.attributes.uv, C = g.attributes.color, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      const M = m.matrixWorld, v = V();
+      // weld vertices that sit at the same spot (glTF splits them at UV seams)
+      const key = new Map(), remap = new Int32Array(P.count), verts = [], vcol = C ? [] : null, idx = [], wts = [];
+      const skinned = m.isSkinnedMesh && SI && SW && m.skeleton;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(M);
+        const k = `${v.x.toFixed(5)},${v.y.toFixed(5)},${v.z.toFixed(5)}`;
+        let id = key.get(k);
+        if (id === undefined) {
+          id = verts.length; key.set(k, id); verts.push([r6(v.x), r6(v.y), r6(v.z)]);
+          if (vcol) vcol.push(r6(C.getX(i)), r6(C.getY(i)), r6(C.getZ(i)));
+          if (skinned) for (let c = 0; c < 4; c++) { idx.push(SI.getComponent(i, c)); wts.push(r6(SW.getComponent(i, c))); }
+        }
+        remap[i] = id;
+      }
+      const ix = g.index ? g.index.array : Array.from({ length: P.count }, (_, i) => i);
+      const faces = [];
+      for (let t = 0; t + 2 < ix.length; t += 3) {
+        const c = [ix[t], ix[t + 1], ix[t + 2]], fv = c.map(i => remap[i]);
+        if (fv[0] === fv[1] || fv[1] === fv[2] || fv[0] === fv[2]) continue;
+        faces.push({ v: fv, uv: c.map(i => UV ? [r6(UV.getX(i)), r6(1 - UV.getY(i))] : [0, 0]) });
+      }
+      if (!faces.length) continue;
+      tris += faces.length;
+      const mat = defaultMat(), src = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (src) {
+        if (src.color) mat.color = '#' + src.color.getHexString(THREE.SRGBColorSpace);
+        if (src.roughness !== undefined) mat.roughness = r6(src.roughness);
+        if (src.metalness !== undefined) mat.metalness = r6(src.metalness);
+        if (src.side === THREE.DoubleSide) mat.doubleSided = true;
+        if (src.map && src.map.image) { const url = gltfImageURL(src.map.image); if (url) mat.texId = addTexture(url, null, (src.name || base) + '.png'); }
+      }
+      if (vcol && !mat.texId) mat.color = '#ffffff';
+      const o = makeMeshObject({ name: uniqueName((base + (src && src.name ? '_' + src.name : '')).replace(/[^\w]/g, '_') + '_'), pm: new PolyMesh(verts, faces), mat, smoothAngle: 180, vcol: vcol && !mat.texId ? vcol : null });
+      scene.add(o.node);
+      if (!UV) { projectUV(o, 'box'); }
+      if (skinned) {
+        const sk = m.skeleton, js = sk.bones.map(b => jointOf.get(b));
+        if (js.every(Boolean)) {
+          const toLocal = m.matrixWorld.clone().invert();
+          o.skin = { jointIds: js.map(j => j.id), idx, wts,
+            boneInverses: sk.boneInverses.map(bi => bi.clone().multiply(toLocal).toArray()),
+            bindMatrix: new THREE.Matrix4().toArray(),
+            rest: Object.fromEntries(made.map(j => [j.id, [...j.node.position.toArray(), ...j.node.quaternion.toArray(), ...j.node.scale.toArray()]])) };
+          replaceNode(o, buildMeshNode(o));
+        }
+      } else refreshGeometry(o);
+      newMeshes.push(o);
+    }
+    if (!newMeshes.length && !made.length) { hideModal(); toast('That file had no meshes in it.'); return; }
+    scene.updateMatrixWorld(true);
+    for (const o of newMeshes) if (o.skin) bindNode(o);
+    // the first animation becomes keys on the joints, one key per frame
+    let note = '';
+    const clip = gltf.animations && gltf.animations[0];
+    if (clip && made.length) {
+      let dt = Infinity;
+      for (const tr of clip.tracks) for (let i = 1; i < tr.times.length; i++) dt = Math.min(dt, tr.times[i] - tr.times[i - 1]);
+      const fps = isFinite(dt) && dt > 0 ? Math.max(1, Math.min(60, Math.round(1 / dt))) : 24;
+      const last = Math.max(1, Math.round(clip.duration * fps));
+      const byBone = new Map();
+      for (const tr of clip.tracks) {
+        const dot = tr.name.lastIndexOf('.'), nm = tr.name.slice(0, dot), prop = tr.name.slice(dot + 1);
+        const b = bones.find(x => x.name === nm || x.uuid === nm); if (!b) continue;
+        if (!byBone.has(b)) byBone.set(b, {});
+        byBone.get(b)[prop] = tr.createInterpolant();
+      }
+      const tq = new THREE.Quaternion(), tp = V(), ts = V(1, 1, 1), L = new THREE.Matrix4(), W = new THREE.Matrix4();
+      for (const [b, ch] of byBone) {
+        const j = jointOf.get(b); j.anim = {};
+        for (let fr = 0; fr <= last; fr++) {
+          const t = Math.min(fr / fps, clip.duration);
+          tp.copy(b.position); tq.copy(b.quaternion); ts.copy(b.scale);
+          if (ch.position) tp.fromArray(ch.position.evaluate(t));
+          if (ch.quaternion) tq.fromArray(ch.quaternion.evaluate(t)).normalize();
+          if (ch.scale) ts.fromArray(ch.scale.evaluate(t));
+          if (!(b.parent && b.parent.isBone)) { // root joints live in world space here
+            L.compose(tp, tq, ts); W.multiplyMatrices(b.parent ? b.parent.matrixWorld : new THREE.Matrix4(), L); W.decompose(tp, tq, ts);
+          }
+          j.anim.r = j.anim.r || []; j.anim.p = j.anim.p || [];
+          j.anim.r.push([fr, tq.toArray().map(r6)]); j.anim.p.push([fr, tp.toArray().map(r6)]);
+        }
+      }
+      anim.fps = fps; anim.end = last; anim.frame = 0;
+      note = ` and the "${clip.name || 'animation'}" animation (${last} frames at ${fps} fps)`;
+    }
+    syncAllHolds();
+    sel.objects = newMeshes.length ? [newMeshes[0].id] : [made[0].id]; onSelChanged(); frameSelection(false);
+    hideModal();
+    commit('Import GLB'); try { sfAfterLoad(); } catch (e2) { }
+    try { renderTimelineControls(); drawTimeline(); applyFrame(); } catch (e3) { }
+    toast(`Imported ${newMeshes.length} mesh${newMeshes.length === 1 ? '' : 'es'} (${tris.toLocaleString()} triangles)${made.length ? `, ${made.length} joints` : ''}${note}.`);
+  } catch (e) { hideModal(); console.error(e); toast('GLB import failed: ' + e.message); }
+}
 function openGltf3mf() { window.open('https://milowerx-media.github.io/Polywerx/gltf3mf/', '_blank', 'noopener'); }
 async function readImportFile(f) {
   const name = f.name.replace(/\.(stl|obj)$/i, '');
@@ -3544,8 +3685,8 @@ async function readImportFile(f) {
     if (missing) { projectUV(o, 'box'); refreshGeometry(o); }
     sel.objects = [o.id]; onSelChanged(); frameSelection(false); commit('Import OBJ'); try { sfAfterLoad(); } catch (e2) { }
     toast(`Imported ${pm.verts.length} verts, ${pm.faces.length} faces${missing ? ' (no UVs in file, box-projected)' : ''}.`);
-  } else if (/\.(glb|gltf)$/i.test(f.name)) { toast('glTF files go through the converter: File › glTF to 3MF Converter. Opening it in a new tab now.'); openGltf3mf(); }
-  else toast('Polywerx can import .stl and .obj files.');
+  } else if (/\.(glb|gltf)$/i.test(f.name)) importGLB(f);
+  else toast('Polywerx can import .stl, .obj, .glb and .gltf files.');
 }
 
 /* ============================================================
@@ -3557,7 +3698,7 @@ function serialize(withTextures) {
     app: 'Polywerx', version: 1, nextId: idCounter,
     objects: objects.map(o => {
       const b = { id: o.id, name: o.name, kind: o.kind, parentId: o.parentId, visible: o.node.visible, t: [...o.node.position.toArray(), ...o.node.quaternion.toArray(), ...o.node.scale.toArray()] };
-      if (o.kind === 'mesh') Object.assign(b, { pm: { verts: o._editingShape ? o._base : o.pm.verts, faces: o.pm.faces }, prim: o.prim, smoothAngle: o.smoothAngle, mat: o.mat, skin: o._skinHold || o.skin, shapes: serializeShapes(o), hidden: o.hidden && o.hidden.size ? [...o.hidden] : undefined, layers: o.layers && o.layers.length ? o.layers : undefined, activeLayer: o.activeLayer, anim: hasKeys(o) ? o.anim : undefined, draw2d: o.draw2d || undefined, ref: o.ref || undefined, faceRig: o.faceRig || undefined });
+      if (o.kind === 'mesh') Object.assign(b, { pm: { verts: o._editingShape ? o._base : o.pm.verts, faces: o.pm.faces }, prim: o.prim, smoothAngle: o.smoothAngle, mat: o.mat, skin: o._skinHold || o.skin, shapes: serializeShapes(o), hidden: o.hidden && o.hidden.size ? [...o.hidden] : undefined, layers: o.layers && o.layers.length ? o.layers : undefined, activeLayer: o.activeLayer, anim: hasKeys(o) ? o.anim : undefined, draw2d: o.draw2d || undefined, ref: o.ref || undefined, faceRig: o.faceRig || undefined, vcol: o.vcol && o.vcol.length === o.pm.verts.length * 3 ? o.vcol : undefined });
       if (o.kind === 'light') b.light = o.light;
       if (o.kind === 'joint') Object.assign(b, { radius: o.radius, rig: o.rig || false, rigFor: o.rigFor || null, rigSuffix: o.rigSuffix || '', rig2d: o.rig2d || undefined, rigParts: o.rigParts || undefined, faceOf: o.faceOf || undefined, faceName: o.faceName || undefined, faceColor: o.faceColor ?? undefined, anim: hasKeys(o) ? o.anim : undefined });
       return b;
@@ -3834,7 +3975,7 @@ const ACTIONS = {
   'file.new': { label: 'New Scene', fn: () => confirmModal('Start a new scene? Unsaved changes will be lost (undo still works).', () => { clearScene(); sel.objects = []; sel.mode = 'object'; sel.comp.clear(); updateLightingState(); onSelChanged(); renderShelf(); commit('New scene'); }) },
   'file.save': { label: 'Save Scene (.json)', key: 'Ctrl+S', fn: saveScene },
   'file.open': { label: 'Open Scene…', key: 'Ctrl+O', fn: () => $('#fileScene').click() },
-  'file.importObj': { label: 'Import STL or OBJ… (Nomad, 3D print)', fn: () => $('#fileObj').click() },
+  'file.importObj': { label: 'Import STL, OBJ or GLB… (Nomad, 3D print, rigged models)', fn: () => $('#fileObj').click() },
   'mesh.bake': { label: 'Bake Sculpt Detail (normal map)…', fn: bakeSelected },
   'uv.unwrap': { label: 'Automatic Unwrap (no overlaps)', fn: () => { const o = sel.mode === 'object' ? active() : target(); if (!o || o.kind !== 'mesh') { toast('Select a mesh to unwrap.'); return; } const n = autoUnwrap(o.pm); o.prim = null; refreshGeometry(o); renderAttr(); commit('Automatic unwrap'); toast(`Unwrapped into ${n} UV islands with no overlaps.`); } },
   'tex.clearNormal': { label: 'Remove Normal Map', fn: () => { const o = curMesh(); if (!o) return; o.mat.normalTexId = null; refreshMaterial(o); renderAttr(); commit('Remove normal map'); } },
@@ -4152,7 +4293,7 @@ const SHELF = [
    ['create.mannequin', 'mannequin', 'Mannequin', 'Add a ready-made practice figure for trying Auto-Rig and blend shapes.'],
    ['file.importRef', 'refImage', 'Reference', 'Import a reference image. In 3D it stands behind your model (front, side, back or top). In 2D drawing it becomes a see-through layer to trace over.'],
    ['draw.enter', 'draw2d', 'Draw 2D', 'Draw on a flat sheet with the camera locked: brush, pencil, eraser, shapes, fill, layers. Then add bones and pose it, like Flash.', 'Shift+D', () => tool === 'draw2d']],
-  [['file.importObj', 'import', 'Import', 'Bring in an STL or OBJ, for example a sculpt exported from Nomad. You can also drag a file onto the viewport.'],
+  [['file.importObj', 'import', 'Import', 'Bring in an STL, OBJ or GLB, for example a sculpt exported from Nomad or a rigged, animated GLB. You can also drag a file onto the viewport.'],
    ['mesh.retopo', 'retopo', 'Retopo', 'Rebuild a dense sculpt as an even, lighter mesh of four-sided faces so it can be rigged and deformed.']],
   [['mesh.extrude', 'extrude', 'Extrude', 'Pull new geometry out of the selected faces or edges, then move it. In Object mode this switches to Face mode so you can pick faces first.', 'Ctrl+E'],
    ['mesh.simplify', 'simplify', 'Simplify', 'Reduce the number of faces while keeping the shape. Choose how much to keep.'],
@@ -4577,7 +4718,7 @@ function showHelp() {
 <h3>Tools</h3>${t([['<kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd>', 'Select, Move, Rotate, Scale'], ['Hold <kbd>X</kbd>', 'Snap while moving (grid 0.5, 15°)'], ['<kbd>J</kbd>', 'Joint tool; <kbd>Enter</kbd> finishes the chain'], ['<kbd>Ctrl</kbd>+<kbd>P</kbd>', 'Paint skin weights (click a joint to choose it, <kbd>[</kbd> <kbd>]</kbd> brush size)'], ['<kbd>Esc</kbd>', 'Back to Select tool']])}
 <h3>2D drawing (Shift+D)</h3>${t([['<kbd>B</kbd> <kbd>Y</kbd> <kbd>E</kbd>', 'Brush, pencil, eraser'], ['<kbd>N</kbd> <kbd>R</kbd> <kbd>O</kbd>', 'Line, rectangle, ellipse (Shift constrains)'], ['<kbd>K</kbd> <kbd>I</kbd> <kbd>V</kbd>', 'Fill, eyedropper, move layer'], ['<kbd>M</kbd> <kbd>P</kbd>', 'Bone tool, pose tool (drag a joint; Shift-drag turns one bone)'], ['<kbd>[</kbd> <kbd>]</kbd>, <kbd>F</kbd>', 'Brush size, frame the sheet'], ['<kbd>Ctrl</kbd>+<kbd>Z</kbd>', 'Undo strokes, then earlier steps'], ['<kbd>Esc</kbd>', 'Finish drawing']])}
 <h3>Sculpting, hiding and lip sync</h3>${t([['<kbd>Shift</kbd>+<kbd>S</kbd>', 'Sculpt tool. Drag to brush; <kbd>Shift</kbd> smooths, <kbd>Ctrl</kbd> pushes in, <kbd>[</kbd> <kbd>]</kbd> brush size'], ['<kbd>L</kbd>', 'Lasso: draw a loop to select vertices, edges or faces (works on rigged meshes)'], ['<kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>', 'In component mode: hide selected faces / show them again'], ['Shape Editor › New from selection', 'New blend shape that only changes the lassoed area'], ['<kbd>Space</kbd>, <kbd>,</kbd> <kbd>.</kbd>, <kbd>S</kbd>', 'With the timeline open: play, step a frame, key the shapes']])}
-<h3>Modeling</h3>${t([['<kbd>Ctrl</kbd>+<kbd>E</kbd>', 'Extrude selected faces or edges'], ['<kbd>B</kbd>, <kbd>[</kbd> <kbd>]</kbd>', 'Soft selection on/off, smaller/larger radius'], ['<kbd>Ctrl</kbd>+<kbd>L</kbd>', 'Insert edge loop at selected edge'], ['<kbd>Ctrl</kbd>+<kbd>M</kbd>', 'Merge selected vertices to centre'], ['<kbd>Ctrl</kbd>+<kbd>3</kbd>', 'Smooth (Catmull-Clark subdivide)'], ['<kbd>Del</kbd>', 'Delete objects or components (deleting edges merges faces)'], ['<kbd>Ctrl</kbd>+<kbd>D</kbd>', 'Duplicate'], ['Hold <kbd>D</kbd>', 'Move the pivot (object mode) or the manipulator (components) with the Move handles'], ['Drag a file onto the viewport', 'Import an STL or OBJ (Nomad sculpts: then Retopo)'], ['<kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd>', 'Parent (select child, then parent last) / unparent. You can also drag items in the Outliner.']])}
+<h3>Modeling</h3>${t([['<kbd>Ctrl</kbd>+<kbd>E</kbd>', 'Extrude selected faces or edges'], ['<kbd>B</kbd>, <kbd>[</kbd> <kbd>]</kbd>', 'Soft selection on/off, smaller/larger radius'], ['<kbd>Ctrl</kbd>+<kbd>L</kbd>', 'Insert edge loop at selected edge'], ['<kbd>Ctrl</kbd>+<kbd>M</kbd>', 'Merge selected vertices to centre'], ['<kbd>Ctrl</kbd>+<kbd>3</kbd>', 'Smooth (Catmull-Clark subdivide)'], ['<kbd>Del</kbd>', 'Delete objects or components (deleting edges merges faces)'], ['<kbd>Ctrl</kbd>+<kbd>D</kbd>', 'Duplicate'], ['Hold <kbd>D</kbd>', 'Move the pivot (object mode) or the manipulator (components) with the Move handles'], ['Drag a file onto the viewport', 'Import an STL, OBJ or GLB (Nomad sculpts: then Retopo)'], ['<kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd>', 'Parent (select child, then parent last) / unparent. You can also drag items in the Outliner.']])}
 <h3>Display</h3>${t([['<kbd>4</kbd> <kbd>5</kbd> <kbd>6</kbd>', 'Wireframe, shaded, textured'], ['<kbd>7</kbd>', 'Toggle default lighting vs scene lights'], ['<kbd>Alt</kbd>+<kbd>X</kbd>', 'X-ray']])}
 <h3>General</h3>${t([['<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>', 'Undo / redo'], ['<kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd>', 'Save / open scene (.json)']])}
 <p style="color:var(--muted)">On a Mac, use <kbd>Option</kbd> for Alt and <kbd>Cmd</kbd> for Ctrl. Some laptops send F8 to F11 to the system; use the shelf buttons or right-click menu instead.</p></div>`);
@@ -7519,7 +7660,7 @@ ${['scene', 'layers', 'topology', 'material'].map(k => `<button class="sf-b ${SF
   const pb = t => `<button class="sf-ib" data-sfprim="${t}" title="Add a ${PRIMS[t].label.toLowerCase()} ready to sculpt">${icon(t)}</button>`;
   $('#sfIcons').innerHTML = ib('newSphere', 'sphere', 'New sculpt from a sphere') + ib('new', 'new', 'New empty scene') + '<span class="sf-isep"></span>' +
     ib('open', 'open', 'Open scene (Ctrl+O)') + ib('save', 'save', 'Save scene (Ctrl+S)') + ib('saveAs', 'saveas', 'Save scene as…') + '<span class="sf-isep"></span>' +
-    ib('import', 'import', 'Import STL or OBJ') + ib('ref', 'ref', 'Import reference image') + '<span class="sf-isep"></span>' +
+    ib('import', 'import', 'Import STL, OBJ or GLB') + ib('ref', 'ref', 'Import reference image') + '<span class="sf-isep"></span>' +
     ib('stl', 'stl', 'Export STL for 3D printing') + ib('obj', 'obj', 'Export OBJ + textures') + ib('glb', 'glb', 'Export GLB with rig') +
     '<span class="sf-isep"></span><span class="sf-ilab">Add</span>' + ['sphere', 'cube', 'cylinder', 'cone', 'torus', 'plane'].map(pb).join('');
   requestAnimationFrame(sfPlaceIcons);
@@ -8009,7 +8150,7 @@ function sfFileOpen(btn) {
   sfFile.innerHTML = `<div class="sff-h">Scene · ${esc(prompt2Name || 'scene')}.json</div>
 ${item('newSphere', 'sphere', 'New sculpt from a sphere')}${item('new', 'new', 'New empty scene')}
 <div class="sff-sep"></div>${item('open', 'open', 'Open scene…', 'Ctrl+O')}${item('save', 'save', 'Save scene', 'Ctrl+S')}${item('saveAs', 'saveas', 'Save scene as…')}
-<div class="sff-sep"></div><div class="sff-h">Import</div>${item('import', 'import', 'Import STL or OBJ…')}${item('ref', 'ref', 'Import reference image…')}
+<div class="sff-sep"></div><div class="sff-h">Import</div>${item('import', 'import', 'Import STL, OBJ or GLB…')}${item('ref', 'ref', 'Import reference image…')}
 <div class="sff-sep"></div><div class="sff-h">Export${meshes ? ` · ${meshes} visible mesh${meshes > 1 ? 'es' : ''}` : ''}</div>${item('stl', 'stl', 'STL for 3D printing')}${item('obj', 'obj', 'OBJ + textures (.zip)')}${item('glb', 'glb', 'GLB with rig (.zip)')}
 <div class="sff-sep"></div>${item('back', 'back', 'Back to Polywerx', 'Esc')}
 <div class="sff-note">Your work also autosaves in this browser. Save a scene file to keep it, back it up or move it to another computer.</div>`;
