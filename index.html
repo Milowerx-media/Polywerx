@@ -168,6 +168,10 @@ kbd{background:#24262a;border:1px solid #111;border-radius:3px;padding:0 4px;fon
 #tlControls{display:flex;align-items:center;gap:4px;padding:4px 6px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;font-size:11.5px}
 #tlControls input[type=number]{width:52px}
 .tlb{background:#3a3d44;border:1px solid #1b1c1f;color:var(--text);border-radius:4px;height:24px;padding:0 8px;cursor:pointer;font-size:11.5px}
+.tlb.on{background:var(--sel);border-color:var(--selb);color:#fff}
+.tlb.play{min-width:44px;font-size:14px;background:var(--sel);border-color:var(--selb);color:#fff}
+#tlTab{position:absolute;left:50%;transform:translateX(-50%);bottom:0;z-index:7;display:none;background:rgba(36,38,42,.97);color:var(--text);border:1px solid #111;border-bottom:0;border-radius:6px 6px 0 0;padding:4px 14px;font-size:12px;cursor:pointer}
+body.sf #tlTab{display:none !important}
 .tlb:hover{background:#464a52}.tlb.on{background:var(--sel)}.tlb:disabled{opacity:.45;cursor:default}
 .tll{display:flex;align-items:center;gap:3px;color:var(--muted)}
 .tlsep{width:1px;height:18px;background:#4a4d55;margin:0 3px}
@@ -345,7 +349,7 @@ body.sf #sfExit:hover{background:#f0a050}
       <div id="refCard"><div class="rc-head"><span class="rc-label"></span><button data-rc="fade" title="Change see-through amount">◐</button><button data-rc="x" title="Hide reference">×</button></div><img alt="Drawing reference"><button class="btn" data-rc="match">Match this drawing with Claude</button></div>
       <div id="lightPanel"><div class="sp-head"><span>Light Editor</span><button id="lpX" title="Close">×</button></div><div id="lpBody"></div></div>
       <div id="shapePanel"><div class="sp-head"><span id="spTitle">Shape Editor</span><button id="spX" title="Close">×</button></div><div id="spBody"></div></div>
-      <div id="timeline"><div id="tlControls"></div><canvas id="tlCanvas"></canvas></div>
+      <div id="timeline"><div id="tlControls"></div><canvas id="tlCanvas"></canvas></div><button id="tlTab" title="Show the timeline">▴ Timeline</button>
       <div id="shapeBar"></div><div id="tour"><div class="tour-head"><span id="tourStep"></span><button id="tourX" title="Close tour">×</button></div><div class="tour-prog"><div id="tourBar"></div></div><h3 id="tourTitle"></h3><div id="tourBody"></div><div id="tourStatus"></div><div class="tour-btns"><button class="btn" id="tourBack">Back</button><span style="flex:1"></span><button class="btn" id="tourDemo">Show me</button><button class="btn primary" id="tourNext">Next</button></div></div>
       <div id="banner"><span>Restore your last autosaved scene?</span><button class="btn primary" id="bRestore">Restore</button><button class="btn" id="bDismiss">Start fresh</button><button id="bClose" title="Close (the autosave is kept)">×</button></div>
     </div>
@@ -5273,7 +5277,7 @@ function hideOutsideRegion() {
 /* ============================================================
    Animation timeline, keys, audio and drawing reference
    ============================================================ */
-const anim = { fps: 24, end: 120, frame: 0, playing: false, autoKey: true, audioId: null, drawings: [], t0: 0, f0: 0, src: null, refOpacity: 0.85, refShow: true };
+const anim = { fps: 24, end: 120, frame: 0, playing: false, loop: true, autoKey: true, audioId: null, drawings: [], t0: 0, f0: 0, src: null, refOpacity: 0.85, refShow: true };
 const audioStore = new Map();
 let audioCtx = null;
 function trackOf(o, name) { if (!o.anim) o.anim = {}; return o.anim[name] || (o.anim[name] = []); }
@@ -5336,7 +5340,11 @@ function tickAnim() {
   if (!anim.playing) return;
   const t = anim.src && audioCtx ? (audioCtx.currentTime - anim.audioT0) : (performance.now() - anim.t0) / 1000;
   let f = anim.f0 + t * anim.fps;
-  if (f > anim.end) { if (anim.src) { togglePlay(); setFrame(anim.end); return; } anim.t0 = performance.now(); anim.f0 = 0; f = 0; }
+  if (f > anim.end) {
+    if (!anim.loop) { togglePlay(); setFrame(anim.end); return; }
+    if (anim.src) { togglePlay(); anim.frame = 0; applyFrame(); togglePlay(); return; }
+    anim.t0 = performance.now(); anim.f0 = 0; f = 0;
+  }
   const fi = Math.floor(f);
   if (fi !== anim.frame) { anim.frame = fi; applyFrame(); }
 }
@@ -5465,13 +5473,13 @@ async function matchDrawings(all) {
 function renderTimelineControls() {
   const el = $('#tlControls'); if (!el) return;
   const a = anim.audioId && audioStore.get(anim.audioId);
-  el.innerHTML = `<button class="tlb" data-tl="start" title="First frame">⏮</button><button class="tlb ${anim.playing ? 'on' : ''}" data-tl="play" title="Play / pause (Space)">${anim.playing ? '❚❚' : '▶'}</button><button class="tlb" data-tl="end" title="Last frame">⏭</button>
+  el.innerHTML = `<button class="tlb" data-tl="start" title="First frame">⏮</button><button class="tlb play" data-tl="play" title="Play / pause (Space)">${anim.playing ? '❚❚' : '▶'}</button><button class="tlb" data-tl="end" title="Last frame">⏭</button><button class="tlb ${anim.loop ? 'on' : ''}" data-tl="loop" title="${anim.loop ? 'Looping: playback starts over at the end. Click to play once.' : 'Plays once and stops at the end. Click to loop.'}">⟲ Loop</button>
 <label class="tll">Frame <input type="number" data-tl="frame" value="${anim.frame}" min="0" max="${anim.end}"></label><label class="tll">of <input type="number" data-tl="endf" value="${anim.end}" min="1" max="20000"></label>
 <label class="tll"><select data-tl="fps">${[12, 24, 25, 30, 60].map(f => `<option ${f === anim.fps ? 'selected' : ''} value="${f}">${f} fps</option>`).join('')}</select></label>
 <span class="tlsep"></span><button class="tlb" data-tl="key" title="Key all blend shapes on this frame (S)">◆ Key</button><button class="tlb" data-tl="delkey" title="Delete keys on this frame">◇ Delete</button><label class="tll" title="Moving a shape slider sets a key on the current frame"><input type="checkbox" data-tl="auto" ${anim.autoKey ? 'checked' : ''}> Auto key</label>
 <span class="tlsep"></span><button class="tlb" data-tl="audio" title="Load a voice recording to animate to">♪ Audio${a ? ': ' + esc(a.name.slice(0, 16)) : ''}</button>${a ? '<button class="tlb" data-tl="loud" title="Rough mouth open and close from the loudness">Mouth from audio</button>' : ''}
 <button class="tlb" data-tl="draw" title="Load mouth drawings onto the timeline as references">✎ Drawings${anim.drawings.length ? ' (' + anim.drawings.length + ')' : ''}</button>${anim.drawings.length ? `<button class="tlb" data-tl="match" title="Ask Claude to key a shape mix for each drawing" ${sampleApi ? '' : 'disabled'}>Match with Claude</button><button class="tlb" data-tl="cleardr" title="Remove all drawings from the timeline">Clear drawings</button>` : ''}
-<span style="flex:1"></span><button class="tlb" data-tl="hide" title="Hide the timeline (Display › Timeline)">▾</button>`;
+<span style="flex:1"></span><button class="tlb" data-tl="hide" title="Minimize the timeline">▾</button>`;
 }
 function drawTimeline() {
   const cv = $('#tlCanvas'); if (!cv || !cv.offsetWidth) return;
@@ -5495,7 +5503,8 @@ function drawTimeline() {
   }
   g.fillStyle = '#ff5a4a'; g.fillRect(anim.frame * k - 1, 0, 2 * dpr, H);
 }
-function showTimeline(on) { $('#timeline').style.display = on ? 'flex' : 'none'; $('#viewport').classList.toggle('tl-on', on); renderTimelineControls(); setTimeout(drawTimeline, 0); }
+function showTimeline(on) { $('#timeline').style.display = on ? 'flex' : 'none'; $('#tlTab').style.display = on ? 'none' : 'block'; $('#viewport').classList.toggle('tl-on', on); localStorage_set('pf.tlMin', on ? '0' : '1'); renderTimelineControls(); setTimeout(drawTimeline, 0); }
+$('#tlTab').addEventListener('click', () => showTimeline(true));
 
 /* ---------- Shape editor panel ---------- */
 let shapePanelOpen = false;
@@ -5696,6 +5705,7 @@ $('#tlControls').addEventListener('click', e => {
   else if (k === 'match') matchDrawings(true);
   else if (k === 'cleardr') confirmModal('Remove all drawings from the timeline? Keys stay.', () => { anim.drawings = []; renderTimelineControls(); drawTimeline(); updateRefCard(); commit('Clear drawings'); });
   else if (k === 'hide') showTimeline(false);
+  else if (k === 'loop') { anim.loop = !anim.loop; localStorage_set('pf.loop', anim.loop ? '1' : '0'); renderTimelineControls(); }
 });
 $('#tlControls').addEventListener('change', e => {
   const k = e.target.dataset.tl;
@@ -8761,6 +8771,8 @@ if (saved) {
   } catch (e) { }
 }
 startFresh();
+anim.loop = localStorage_get('pf.loop') !== '0';
+showTimeline(localStorage_get('pf.tlMin') !== '1');
 render();
 let tourSeen = false;
 try { tourSeen = !!localStorage.getItem('polyform3d.tourSeen'); } catch (e) { tourSeen = false; }
