@@ -1534,13 +1534,15 @@ canvas.addEventListener('pointerdown', e => {
   closeMenus();
   // Alt-drag on a motion-trail key retimes it instead of orbiting
   if (tool === 'puppet' && e.button === 0 && e.altKey) { const R = pupFor(); const t = R && pupTrailDotAt(e, R); if (t && t.key) { PUP.rig = R.root.id; pupTrailDown(e, R, t); canvas.setPointerCapture(e.pointerId); return; } }
-  if (e.altKey || e.button === 1 || e.button === 2) {
-    // right drag = orbit, middle drag = pan; Alt + left/middle/right = orbit/pan/zoom (Maya style, for trackpads)
-    let type = e.button === 1 ? 'pan' : e.button === 2 ? (e.altKey ? 'dolly' : 'orbit') : 'orbit';
+  // Maya-style navigation: Alt (Option) + left = tumble, Alt + middle = track, Alt + right = dolly; right-click alone = marking menu
+  if (e.button === 2 && !e.altKey) { e.preventDefault(); openContextMenu(e); return; }
+  if (e.altKey || e.button === 1) {
+    let type = e.button === 1 ? 'pan' : e.button === 2 ? 'dolly' : 'orbit';
+    if (e.altKey && e.button === 0 && (e.buttons & 4)) type = 'dolly';
     if (type === 'orbit' && tool === 'draw2d' && D2.lockCam) type = 'pan';
     if (e.altKey && e.button === 0 && e.shiftKey) type = 'pan';
     if (e.altKey && e.button === 0 && (e.ctrlKey || e.metaKey)) type = 'dolly';
-    nav = { type, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, menu: e.button === 2 && !e.altKey ? e : null, moved: false };
+    nav = { type, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, menu: null, moved: false };
     canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
     return;
@@ -4699,7 +4701,7 @@ function updateHUD() {
   };
   $('#toolhint').textContent = hints[tool];
   const st = history.stack[history.index];
-  $('#status').innerHTML = `<span>Navigate: <b>Right drag</b> orbit · <b>Middle drag</b> pan · <b>Wheel</b> zoom · <b>F</b> frame</span><span>Right-click (no drag) for the marking menu</span>${st ? `<span>Last: <b>${esc(st.label)}</b></span>` : ''}`;
+  $('#status').innerHTML = `<span>Navigate (Maya): <b>Alt+Left</b> tumble · <b>Alt+Middle</b> track · <b>Alt+Right</b> dolly · <b>Wheel</b> zoom · <b>F</b> frame</span><span>Right-click for the marking menu</span>${st ? `<span>Last: <b>${esc(st.label)}</b></span>` : ''}`;
 }
 let toastTimer = 0;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 3800); }
@@ -4717,7 +4719,7 @@ function confirmModal(msg, fn) { showModal('Please confirm', `<p>${esc(msg)}</p>
 function showHelp() {
   const t = rows => `<table>${rows.map(([k, d]) => `<tr><td>${k}</td><td>${d}</td></tr>`).join('')}</table>`;
   showModal('Controls & Shortcuts', `<div class="help">
-<h3>Camera</h3>${t([['Right drag', 'Orbit around the scene'], ['Middle drag (press the wheel)', 'Pan'], ['Mouse wheel', 'Zoom'], ['Right-click without dragging', 'Marking menu (modes and tools)'], ['<kbd>Alt</kbd> + Left / <kbd>Alt</kbd>+<kbd>Shift</kbd> + Left / <kbd>Alt</kbd> + Right', 'Orbit / pan / zoom, Maya style (handy on a trackpad)'], ['<kbd>F</kbd> / <kbd>A</kbd>', 'Frame selection / frame all'], ['Display › Top, Front, Side', 'Preset views']])}
+<h3>Camera</h3>${t([['<kbd>Alt</kbd> + Left drag', 'Tumble (orbit) around the scene, as in Maya (<kbd>Option</kbd> on a Mac)'], ['<kbd>Alt</kbd> + Middle drag', 'Track (pan)'], ['<kbd>Alt</kbd> + Right drag', 'Dolly (zoom)'], ['Mouse wheel', 'Zoom'], ['Middle drag', 'Pan'], ['Right-click', 'Marking menu (modes and tools)'], ['<kbd>Alt</kbd>+<kbd>Shift</kbd> + Left / <kbd>Alt</kbd>+<kbd>Ctrl</kbd> + Left', 'Track / dolly with one button (trackpads)'], ['<kbd>F</kbd> / <kbd>A</kbd>', 'Frame selection / frame all'], ['Display › Top, Front, Side', 'Preset views']])}
 <h3>Selecting</h3>${t([['Click / drag', 'Select / box-select'], ['<kbd>Shift</kbd>', 'Toggle'], ['<kbd>Ctrl</kbd>', 'Deselect'], ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>', 'Add'], ['<kbd>F8</kbd> <kbd>F9</kbd> <kbd>F10</kbd> <kbd>F11</kbd>', 'Object, Vertex, Edge, Face mode (or right-click a mesh)'], ['Double-click edge', 'Select edge loop'], ['<kbd>&gt;</kbd>', 'Grow selection'], ['<kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd>', 'Select all / invert']])}
 <h3>Tools</h3>${t([['<kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd>', 'Select, Move, Rotate, Scale'], ['Hold <kbd>X</kbd>', 'Snap while moving (grid 0.5, 15°)'], ['<kbd>J</kbd>', 'Joint tool; <kbd>Enter</kbd> finishes the chain'], ['<kbd>Ctrl</kbd>+<kbd>P</kbd>', 'Paint skin weights (click a joint to choose it, <kbd>[</kbd> <kbd>]</kbd> brush size)'], ['<kbd>Esc</kbd>', 'Back to Select tool']])}
 <h3>2D drawing (Shift+D)</h3>${t([['<kbd>B</kbd> <kbd>Y</kbd> <kbd>E</kbd>', 'Brush, pencil, eraser'], ['<kbd>N</kbd> <kbd>R</kbd> <kbd>O</kbd>', 'Line, rectangle, ellipse (Shift constrains)'], ['<kbd>K</kbd> <kbd>I</kbd> <kbd>V</kbd>', 'Fill, eyedropper, move layer'], ['<kbd>M</kbd> <kbd>P</kbd>', 'Bone tool, pose tool (drag a joint; Shift-drag turns one bone)'], ['<kbd>[</kbd> <kbd>]</kbd>, <kbd>F</kbd>', 'Brush size, frame the sheet'], ['<kbd>Ctrl</kbd>+<kbd>Z</kbd>', 'Undo strokes, then earlier steps'], ['<kbd>Esc</kbd>', 'Finish drawing']])}
@@ -5877,7 +5879,7 @@ function enterDraw(o) {
   if (D2.lockCam) d2FrameCamera(o);
   $('#drawBar').style.display = 'flex'; renderDrawBar();
   updateGizmo(); renderShelf(); renderAttr(); updateHUD(); updateOverlays();
-  if (!localStorage_get('pf.drawTip')) { localStorage_set('pf.drawTip', '1'); toast('Draw mode: the camera is locked on the sheet. Middle or right drag pans, the wheel zooms. Pick tools on the left (B brush, E eraser, K fill). Esc or Done finishes.'); }
+  if (!localStorage_get('pf.drawTip')) { localStorage_set('pf.drawTip', '1'); toast('Draw mode: the camera is locked on the sheet. Middle drag or Alt+drag pans, the wheel zooms. Pick tools on the left (B brush, E eraser, K fill). Esc or Done finishes.'); }
 }
 function exitDraw() {
   const o = d2Obj(); D2.id = null; D2.stroke = null; D2.ik = null; D2.boneDrag = null;
@@ -8458,7 +8460,7 @@ const STEPS = [
   },
   {
     title: 'Look around',
-    body: 'Drag with the <b>right mouse button</b> to orbit around the scene, drag with the <b>middle button</b> (press the wheel) to pan, and scroll the wheel to zoom. On a trackpad, hold <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) and drag instead. <kbd>F</kbd> frames the selection and <kbd>A</kbd> frames everything.',
+    body: 'Navigation works like Maya: hold <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) and drag with the <b>left</b> button to tumble around the scene, the <b>middle</b> button to track, or the <b>right</b> button to dolly. The wheel also zooms. On a trackpad, <kbd>Alt</kbd>+<kbd>Shift</kbd>+drag tracks and <kbd>Alt</kbd>+<kbd>Ctrl</kbd>+drag dollies. <kbd>F</kbd> frames the selection and <kbd>A</kbd> frames everything.',
     target: () => ({ el: '#viewport' }),
     enter() { tour.base.cam = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, t: cam.target.clone() }; },
     check() { const b = tour.base.cam; return Math.abs(cam.yaw - b.yaw) + Math.abs(cam.pitch - b.pitch) > 0.15 || Math.abs(Math.log(cam.dist / b.dist)) > 0.15 || cam.target.distanceTo(b.t) > 0.3; },
