@@ -175,8 +175,16 @@ body.sf #tlTab{display:none !important}
 .tlb:hover{background:#464a52}.tlb.on{background:var(--sel)}.tlb:disabled{opacity:.45;cursor:default}
 .tll{display:flex;align-items:center;gap:3px;color:var(--muted)}
 .tlsep{width:1px;height:18px;background:#4a4d55;margin:0 3px}
-#tlCanvas{flex:none;height:42px;width:100%;cursor:ew-resize;display:block}
-#tlControls{flex:none;height:32px}
+#tlTop{flex:none;height:44px;display:flex;align-items:stretch;border-bottom:1px solid #18191c}
+#tlCanvas{flex:1;min-width:0;height:44px;display:block;cursor:ew-resize}
+#tlTrans{flex:none;display:flex;align-items:center;gap:2px;padding:0 6px;background:#2c2e33;border-left:1px solid #18191c}
+#tlTrans input{width:52px;margin-right:4px}
+.tlx{background:none;border:0;color:#d6d9df;width:26px;height:26px;border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.tlx:hover{background:#41454d}.tlx.on{background:var(--sel);color:#fff}
+.tlx svg{width:16px;height:16px;fill:currentColor}
+#tlRange{flex:1;min-width:120px;height:22px;display:block;cursor:grab}
+.tlk{color:#9aa0aa}.tlk.on{color:#ff5a4a}
+#tlControls{flex:none;height:33px}
 #viewport.tl-on #shapeBar{bottom:96px}#viewport.tl-on #tour{bottom:90px}#viewport.tl-on #banner{bottom:100px}
 #refCard{position:absolute;left:10px;bottom:30px;width:210px;background:rgba(30,32,36,.95);border:1px solid #111;border-radius:8px;padding:6px;display:none;z-index:6;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 #viewport.tl-on #refCard{bottom:90px}
@@ -349,7 +357,7 @@ body.sf #sfExit:hover{background:#f0a050}
       <div id="refCard"><div class="rc-head"><span class="rc-label"></span><button data-rc="fade" title="Change see-through amount">◐</button><button data-rc="x" title="Hide reference">×</button></div><img alt="Drawing reference"><button class="btn" data-rc="match">Match this drawing with Claude</button></div>
       <div id="lightPanel"><div class="sp-head"><span>Light Editor</span><button id="lpX" title="Close">×</button></div><div id="lpBody"></div></div>
       <div id="shapePanel"><div class="sp-head"><span id="spTitle">Shape Editor</span><button id="spX" title="Close">×</button></div><div id="spBody"></div></div>
-      <div id="timeline"><div id="tlControls"></div><canvas id="tlCanvas"></canvas></div><button id="tlTab" title="Show the timeline">▴ Timeline</button>
+      <div id="timeline"><div id="tlTop"><canvas id="tlCanvas"></canvas><div id="tlTrans"></div></div><div id="tlControls"></div></div><button id="tlTab" title="Show the timeline">▴ Timeline</button>
       <div id="shapeBar"></div><div id="tour"><div class="tour-head"><span id="tourStep"></span><button id="tourX" title="Close tour">×</button></div><div class="tour-prog"><div id="tourBar"></div></div><h3 id="tourTitle"></h3><div id="tourBody"></div><div id="tourStatus"></div><div class="tour-btns"><button class="btn" id="tourBack">Back</button><span style="flex:1"></span><button class="btn" id="tourDemo">Show me</button><button class="btn primary" id="tourNext">Next</button></div></div>
       <div id="banner"><span>Restore your last autosaved scene?</span><button class="btn primary" id="bRestore">Restore</button><button class="btn" id="bDismiss">Start fresh</button><button id="bClose" title="Close (the autosave is kept)">×</button></div>
     </div>
@@ -391,6 +399,17 @@ const DEG = Math.PI / 180;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ekey = (a, b) => a < b ? a + '_' + b : b + '_' + a;
 const avg2 = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+/* timeline icons and selection state (defined early: the timeline can draw during start-up) */
+const TLI = {
+  start: '<path d="M3 3h2v10H3zM13 3v10L6 8z"/>', prevKey: '<path d="M11 3v10L4 8z"/><rect x="12" y="3" width="2" height="10" fill="#ff5a4a"/>',
+  prevFrame: '<path d="M3 3h2v10H3zM12 3v10L6 8z"/>', back: '<path d="M12 3v10L4 8z"/>', play: '<path d="M4 3v10l8-5z"/>', pause: '<path d="M4 3h3v10H4zM9 3h3v10H9z"/>',
+  nextFrame: '<path d="M4 3v10l6-5zM11 3h2v10h-2z"/>', nextKey: '<rect x="2" y="3" width="2" height="10" fill="#ff5a4a"/><path d="M5 3v10l7-5z"/>', end: '<path d="M3 3v10l7-5zM11 3h2v10h-2z"/>',
+  loop: '<path d="M4 6a3 3 0 0 1 3-3h4V1l3 3-3 3V5H7a1 1 0 0 0-1 1v1H4zM12 10a3 3 0 0 1-3 3H5v2l-3-3 3-3v2h4a1 1 0 0 0 1-1V9h2z"/>',
+  once: '<path d="M2 7h9V4l4 4-4 4V9H2z"/>', osc: '<path d="M1 8l4-4v3h6V4l4 4-4 4V9H5v3z"/>',
+  key: '<path d="M10 1a5 5 0 0 0-4.6 7L1 12.4V15h3v-2h2v-2h1.5l.6-.6A5 5 0 1 0 10 1zm1.5 3a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>'
+};
+const tlIcon = (k, t, cls = '', title = '') => `<button class="tlx ${cls}" data-tl="${k}" title="${title}"><svg viewBox="0 0 16 16">${TLI[t]}</svg></button>`;
+const TL = { sel: null, drag: null };
 
 /* ============================================================
    Polygon mesh data: verts [[x,y,z]], faces [{v:[i..], uv:[[u,v]..]}]
@@ -1475,6 +1494,15 @@ tc.addEventListener('dragging-changed', ev => {
       const selSet = new Set(sel.objects);
       const others = sel.objects.map(byId).filter(o => o && o !== a && isShown(o)).filter(o => { let p = byId(o.parentId); while (p) { if (selSet.has(p.id)) return false; p = byId(p.parentId); } return true; });
       drag = { obj: true, startInv: a.node.matrixWorld.clone().invert(), others: others.map(o => ({ o, m: o.node.matrixWorld.clone() })) };
+      // moving a bound joint poses the rig instead of stretching it: hands, feet, hips and head use IK, other joints swing from their parent
+      if (tool === 'move' && a.kind === 'joint' && jointBound(a) && sel.objects.length === 1) {
+        const R = pupRigFrom(a), k = R && ['L_Wrist', 'R_Wrist', 'L_Ankle', 'R_Ankle', 'Hips', 'HeadTop'].find(n => R.J[n] === a);
+        if (k) {
+          let plants = null;
+          if (k === 'Hips') { plants = {}; for (const s2 of ['L_', 'R_']) { const an = R.J[s2 + 'Ankle']; if (an) plants[s2] = { pos: pupPos(an), q: pupWorldQ(an) }; } }
+          drag.ik = { R, k, local: a.node.position.clone(), plants };
+        } else if (a.parentId && byId(a.parentId) && byId(a.parentId).kind === 'joint') drag.aim = { P: byId(a.parentId), local: a.node.position.clone() };
+      }
       if (tool === 'move' && a.kind === 'joint' && a.rig && !jointBound(a)) {
         const info = j => ({ o: j, kids: childrenOf(j.id).map(c => ({ o: c, m: c.node.matrixWorld.clone() })) });
         const m = display.symmetry ? mirrorOf(a) : null;
@@ -1488,11 +1516,11 @@ tc.addEventListener('dragging-changed', ev => {
     }
   } else if (drag) {
     const mode = tool === 'sculpt' && sfGizmoOn() ? SF.gmode : tool === 'move' ? 'translate' : tool === 'rotate' ? 'rotate' : 'scale';
-    const label = mode === 'translate' ? 'Move' : mode === 'rotate' ? 'Rotate' : 'Scale';
+    const label = drag.ik ? 'Pose (IK)' : drag.aim ? 'Pose' : mode === 'translate' ? 'Move' : mode === 'rotate' ? 'Rotate' : 'Scale';
     if (drag.fit && drag.fit.main.o.faceOf) { const S = faceSurface(byId(drag.fit.main.o.faceOf)); snapFacePoint(drag.fit.main.o, S); if (drag.fit.mirror) snapFacePoint(drag.fit.mirror.o, S); S.dispose(); }
     if (!drag.obj) { drag.o.prim = null; rebuildObjOverlay(drag.o); }
     else { sel.objects.map(byId).forEach(x => { if (x && x.kind === 'light') { fitShadow(x); } }); if (lightPanelOpen) renderLightPanel(); }
-    if (drag.obj && anim.autoKey && timelineShown()) { const js = sel.objects.map(byId).filter(j => j && j.kind === 'joint'); if (js.length) keyJoints(js); }
+    if (drag.obj && anim.autoKey && timelineShown()) { const js = drag.ik ? drag.ik.R.all : drag.aim ? [drag.aim.P, ...sel.objects.map(byId).filter(j => j && j.kind === 'joint')] : sel.objects.map(byId).filter(j => j && j.kind === 'joint'); if (js.length) keyJoints(js); }
     drag = null;
     commit(label);
     updateGizmo(); renderAttr();
@@ -1500,6 +1528,15 @@ tc.addEventListener('dragging-changed', ev => {
 });
 tc.addEventListener('objectChange', () => {
   if (!drag) return;
+  if (drag.obj && (drag.ik || drag.aim)) {
+    const a = active(); a.node.updateMatrixWorld(true);
+    const T = a.node.getWorldPosition(V());
+    a.node.position.copy((drag.ik || drag.aim).local); a.node.updateMatrixWorld(true);
+    if (drag.ik) pupSolve(drag.ik.R, drag.ik.k, T, drag.ik.plants);
+    else { const P = drag.aim.P, pp = pupPos(P), from = pupPos(a).sub(pp), to = T.clone().sub(pp); if (from.lengthSq() > 1e-10 && to.lengthSq() > 1e-10) pupRotateWorld(P, new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize())); }
+    scene.updateMatrixWorld(true); PUP.dirty = true; updateTransformFields();
+    return;
+  }
   if (drag.obj) {
     const a = active();
     a.node.updateMatrixWorld(true);
@@ -3680,7 +3717,7 @@ async function importGLB(f) {
           j.anim.r.push([fr, tq.toArray().map(r6)]); j.anim.p.push([fr, tp.toArray().map(r6)]);
         }
       }
-      anim.fps = fps; anim.end = last; anim.frame = 0;
+      anim.fps = fps; anim.end = last; anim.rs = null; anim.re = null; anim.frame = 0;
       note = ` and the "${clip.name || 'animation'}" animation (${last} frames at ${fps} fps)`;
     }
     syncAllHolds();
@@ -3729,7 +3766,7 @@ function serialize(withTextures) {
     }),
     sel: { objects: sel.objects, mode: sel.mode, target: sel.target, comp: [...sel.comp] },
     shapeEdit: shapeEdit ? { ...shapeEdit } : null,
-    anim: { fps: anim.fps, end: anim.end, drawings: anim.drawings.map(d => ({ frame: d.frame, tex: d.tex })), audioId: anim.audioId }
+    anim: { fps: anim.fps, end: anim.end, rs: anim.rs, re: anim.re, drawings: anim.drawings.map(d => ({ frame: d.frame, tex: d.tex })), audioId: anim.audioId }
   };
   if (withTextures) {
     data.textures = {};
@@ -3765,7 +3802,7 @@ function deserialize(data, keepSel) {
   for (const o of objects) { const p = o.parentId && byId(o.parentId); (p ? p.node : scene).add(o.node); if (!p) o.parentId = null; }
   scene.updateMatrixWorld(true);
   for (const o of objects) if (o.kind === 'mesh' && o.skin) bindNode(o);
-  if (data.anim) { anim.fps = data.anim.fps || 24; anim.end = data.anim.end || 120; anim.drawings = (data.anim.drawings || []).map(d => ({ ...d })); anim.audioId = data.anim.audioId || null; if (anim.frame > anim.end) anim.frame = anim.end; }
+  if (data.anim) { anim.fps = data.anim.fps || 24; anim.end = data.anim.end || 120; anim.rs = data.anim.rs ?? null; anim.re = data.anim.re ?? null; anim.drawings = (data.anim.drawings || []).map(d => ({ ...d })); anim.audioId = data.anim.audioId || null; if (anim.frame > anim.end) anim.frame = anim.end; }
   if (data.audio && !audioStore.has(data.audio.id)) restoreAudio(data.audio.id, data.audio);
   const s = data.sel || {};
   sel.objects = keepSel && s.objects ? s.objects.filter(id => byId(id)) : [];
@@ -4058,7 +4095,7 @@ const ACTIONS = {
   'shape.lipset': { label: 'Add Lip Sync Shapes', fn: () => { shapePanelOpen = true; renderShapePanel(); renderShelf(); lipSyncSet(); } },
   'shape.region': { label: 'New Shape from Selected Area', fn: () => shapeFromRegion() },
   'anim.timeline': { label: 'Timeline', check: () => timelineShown(), fn: () => showTimeline(!timelineShown()) },
-  'anim.play': { label: 'Play / Pause', key: 'Space', fn: () => { if (!timelineShown()) showTimeline(true); togglePlay(); } },
+  'anim.play': { label: 'Play / Pause', key: 'Space', fn: () => { if (!timelineShown()) showTimeline(true); if (anim.playing) stopPlay(); else togglePlay(1); } },
   'anim.key': { label: 'Set Key (shapes and bones)', key: 'S', fn: () => { if (!timelineShown()) showTimeline(true); keyShapes(); } },
   'anim.delKey': { label: 'Delete Keys on Frame', fn: deleteKeysAtFrame },
   'anim.audio': { label: 'Load Audio…', fn: () => { showTimeline(true); $('#fileAudio').click(); } },
@@ -4801,6 +4838,9 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.altKey && (k === 'x' || k === 'X' || e.code === 'KeyX')) return go('disp.xray');
+  if (!ctrl && (e.code === 'Comma' || e.code === 'Period') && timelineShown()) { e.preventDefault(); const d = e.code === 'Comma' ? -1 : 1; if (e.altKey) tlStep(d); else tlJumpKey(d); return; }
+  if (!ctrl && !e.altKey && (k === 'Home' || k === 'End') && timelineShown()) { e.preventDefault(); stopPlay(); setFrame(k === 'Home' ? rangeS() : rangeE()); return; }
+  if (!ctrl && (k === 'Delete' || k === 'Backspace') && TL.sel && timelineShown()) { e.preventDefault(); tlDeleteKeys(Math.min(TL.sel.a, TL.sel.b), Math.max(TL.sel.a, TL.sel.b)); TL.sel = null; drawTimeline(); return; }
   if (e.altKey) return;
   switch (k) {
     case 'q': case 'Q': return go('tool.select');
@@ -4819,7 +4859,7 @@ window.addEventListener('keydown', e => {
     case '>': return go('edit.grow');
     case '.': if (timelineShown()) { e.preventDefault(); setFrame(anim.frame + 1); return; } return go('edit.grow');
     case ',': if (timelineShown()) { e.preventDefault(); setFrame(anim.frame - 1); } return;
-    case ' ': if (timelineShown()) { e.preventDefault(); togglePlay(); } return;
+    case ' ': if (timelineShown()) { e.preventDefault(); if (anim.playing) stopPlay(); else togglePlay(1); } return;
     case 's': if (timelineShown()) { e.preventDefault(); keyShapes(); } return;
     case 'S': return go('tool.sculpt');
     case 'u': case 'U': return go('tool.puppet');
@@ -5297,7 +5337,7 @@ function hideOutsideRegion() {
 /* ============================================================
    Animation timeline, keys, audio and drawing reference
    ============================================================ */
-const anim = { fps: 24, end: 120, frame: 0, playing: false, loop: true, autoKey: true, audioId: null, drawings: [], t0: 0, f0: 0, src: null, refOpacity: 0.85, refShow: true };
+const anim = { fps: 24, end: 120, frame: 0, playing: false, loop: true, loopMode: 'loop', dir: 1, rs: null, re: null, autoKey: true, audioId: null, drawings: [], t0: 0, f0: 0, src: null, refOpacity: 0.85, refShow: true };
 const audioStore = new Map();
 let audioCtx = null;
 function trackOf(o, name) { if (!o.anim) o.anim = {}; return o.anim[name] || (o.anim[name] = []); }
@@ -5342,11 +5382,18 @@ function deleteKeysAtFrame() {
   if (o && o.anim) for (const t of Object.values(o.anim)) { const i = t.findIndex(k => k[0] === anim.frame); if (i >= 0) { t.splice(i, 1); n++; } }
   if (n) { applyFrame(); renderShapePanel(); commit('Delete keys'); } else toast('No keys on this frame.');
 }
-function togglePlay() {
-  if (anim.playing) { anim.playing = false; if (anim.src) { try { anim.src.stop(); } catch (e) { } anim.src = null; } renderTimelineControls(); return; }
-  anim.playing = true; anim.t0 = performance.now(); anim.f0 = anim.frame >= anim.end ? 0 : anim.frame;
+// playback range (the Maya "range slider"): the part of the animation the time slider shows and plays
+function rangeS() { return Math.max(0, Math.min(anim.end, anim.rs ?? 0)); }
+function rangeE() { return Math.max(rangeS() + 1, Math.min(anim.end, anim.re ?? anim.end)); }
+function stopPlay() { if (!anim.playing) return; anim.playing = false; if (anim.src) { try { anim.src.stop(); } catch (e) { } anim.src = null; } renderTimelineControls(); }
+function togglePlay(dir = 1) {
+  if (anim.playing) { const same = anim.dir === dir; stopPlay(); if (same) return; }
+  const S = rangeS(), E = rangeE();
+  anim.dir = dir; anim.playing = true; anim.t0 = performance.now();
+  anim.f0 = dir > 0 ? (anim.frame >= E || anim.frame < S ? S : anim.frame) : (anim.frame <= S || anim.frame > E ? E : anim.frame);
+  if (anim.f0 !== anim.frame) { anim.frame = anim.f0; applyFrame(); }
   const a = anim.audioId && audioStore.get(anim.audioId);
-  if (a && a.buffer) {
+  if (dir > 0 && a && a.buffer) {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       audioCtx.resume();
@@ -5358,15 +5405,19 @@ function togglePlay() {
 }
 function tickAnim() {
   if (!anim.playing) return;
+  const S = rangeS(), E = rangeE();
   const t = anim.src && audioCtx ? (audioCtx.currentTime - anim.audioT0) : (performance.now() - anim.t0) / 1000;
-  let f = anim.f0 + t * anim.fps;
-  if (f > anim.end) {
-    if (!anim.loop) { togglePlay(); setFrame(anim.end); return; }
-    if (anim.src) { togglePlay(); anim.frame = 0; applyFrame(); togglePlay(); return; }
-    anim.t0 = performance.now(); anim.f0 = 0; f = 0;
+  let f = anim.f0 + anim.dir * t * anim.fps;
+  const mode = anim.loopMode || (anim.loop ? 'loop' : 'once');
+  if (f > E + 0.999 || f < S) {
+    const fwd = f > E;
+    if (mode === 'once') { stopPlay(); setFrame(fwd ? E : S); return; }
+    if (mode === 'osc') { anim.dir = fwd ? -1 : 1; if (anim.src) { try { anim.src.stop(); } catch (e) { } anim.src = null; } anim.t0 = performance.now(); anim.f0 = fwd ? E : S; f = anim.f0; }
+    else if (anim.src) { stopPlay(); anim.frame = fwd ? S : E; applyFrame(); togglePlay(fwd ? 1 : -1); return; }
+    else { anim.t0 = performance.now(); anim.f0 = fwd ? S : E; f = anim.f0; }
   }
-  const fi = Math.floor(f);
-  if (fi !== anim.frame) { anim.frame = fi; applyFrame(); }
+  const fi = anim.dir > 0 ? Math.floor(f) : Math.ceil(f);
+  if (fi !== anim.frame) { anim.frame = Math.max(S, Math.min(E, fi)); applyFrame(); }
 }
 async function loadAudio(file) {
   try {
@@ -5491,39 +5542,74 @@ async function matchDrawings(all) {
 
 /* ---------- Timeline UI ---------- */
 function renderTimelineControls() {
-  const el = $('#tlControls'); if (!el) return;
-  const a = anim.audioId && audioStore.get(anim.audioId);
-  el.innerHTML = `<button class="tlb" data-tl="start" title="First frame">⏮</button><button class="tlb play" data-tl="play" title="Play / pause (Space)">${anim.playing ? '❚❚' : '▶'}</button><button class="tlb" data-tl="end" title="Last frame">⏭</button><button class="tlb ${anim.loop ? 'on' : ''}" data-tl="loop" title="${anim.loop ? 'Looping: playback starts over at the end. Click to play once.' : 'Plays once and stops at the end. Click to loop.'}">⟲ Loop</button>
-<label class="tll">Frame <input type="number" data-tl="frame" value="${anim.frame}" min="0" max="${anim.end}"></label><label class="tll">of <input type="number" data-tl="endf" value="${anim.end}" min="1" max="20000"></label>
-<label class="tll"><select data-tl="fps">${[12, 24, 25, 30, 60].map(f => `<option ${f === anim.fps ? 'selected' : ''} value="${f}">${f} fps</option>`).join('')}</select></label>
-<span class="tlsep"></span><button class="tlb" data-tl="key" title="Key all blend shapes on this frame (S)">◆ Key</button><button class="tlb" data-tl="delkey" title="Delete keys on this frame">◇ Delete</button><label class="tll" title="Moving a shape slider sets a key on the current frame"><input type="checkbox" data-tl="auto" ${anim.autoKey ? 'checked' : ''}> Auto key</label>
-<span class="tlsep"></span><button class="tlb" data-tl="audio" title="Load a voice recording to animate to">♪ Audio${a ? ': ' + esc(a.name.slice(0, 16)) : ''}</button>${a ? '<button class="tlb" data-tl="loud" title="Rough mouth open and close from the loudness">Mouth from audio</button>' : ''}
-<button class="tlb" data-tl="draw" title="Load mouth drawings onto the timeline as references">✎ Drawings${anim.drawings.length ? ' (' + anim.drawings.length + ')' : ''}</button>${anim.drawings.length ? `<button class="tlb" data-tl="match" title="Ask Claude to key a shape mix for each drawing" ${sampleApi ? '' : 'disabled'}>Match with Claude</button><button class="tlb" data-tl="cleardr" title="Remove all drawings from the timeline">Clear drawings</button>` : ''}
-<span style="flex:1"></span><button class="tlb" data-tl="hide" title="Minimize the timeline">▾</button>`;
+  const tr = $('#tlTrans'), el = $('#tlControls'); if (!el) return;
+  const a = anim.audioId && audioStore.get(anim.audioId), mode = anim.loopMode || (anim.loop ? 'loop' : 'once');
+  const playing = d => anim.playing && anim.dir === d;
+  if (tr) tr.innerHTML = `<input type="number" data-tl="frame" value="${anim.frame}" min="0" max="${anim.end}" title="Current frame">` +
+    tlIcon('start', 'start', '', 'Go to start of playback range (Home)') + tlIcon('prevKey', 'prevKey', '', 'Previous key (,)') + tlIcon('prevFrame', 'prevFrame', '', 'Step back one frame (Alt+,)') +
+    tlIcon('back', playing(-1) ? 'pause' : 'back', playing(-1) ? 'on' : '', 'Play backwards') + tlIcon('play', playing(1) ? 'pause' : 'play', playing(1) ? 'on' : '', 'Play forwards (Space)') +
+    tlIcon('nextFrame', 'nextFrame', '', 'Step forward one frame (Alt+.)') + tlIcon('nextKey', 'nextKey', '', 'Next key (.)') + tlIcon('end', 'end', '', 'Go to end of playback range (End)');
+  el.innerHTML = `<label class="tll" title="Animation start">Start <input type="number" data-tl="startf" value="0" min="0" disabled></label><input type="number" data-tl="rs" value="${rangeS()}" min="0" max="${anim.end}" title="Playback start">` +
+    `<canvas id="tlRange" title="Playback range: drag the ends to trim, the middle to slide. Double-click for the whole animation."></canvas>` +
+    `<input type="number" data-tl="re" value="${rangeE()}" min="1" max="${anim.end}" title="Playback end"><label class="tll" title="Animation end">End <input type="number" data-tl="endf" value="${anim.end}" min="1" max="20000"></label>` +
+    `<span class="tlsep"></span><label class="tll"><select data-tl="fps">${[12, 15, 24, 25, 30, 48, 60].map(f => `<option ${f === anim.fps ? 'selected' : ''} value="${f}">${f} fps</option>`).join('')}</select></label>` +
+    tlIcon('loop', mode, mode !== 'once' ? 'on' : '', mode === 'loop' ? 'Looping. Click: play once' : mode === 'once' ? 'Plays once. Click: oscillate (back and forth)' : 'Oscillating. Click: loop') +
+    `<button class="tlx tlk ${anim.autoKey ? 'on' : ''}" data-tl="auto" title="Auto key ${anim.autoKey ? 'on' : 'off'}: posing sets a key on the current frame"><svg viewBox="0 0 16 16">${TLI.key}</svg></button>` +
+    `<span class="tlsep"></span><button class="tlb" data-tl="key" title="Set key on the selected joints or shapes (S)">◆ Key</button><button class="tlb" data-tl="delkey" title="Delete keys on this frame, or in the range you shift-dragged on the time slider (Delete)">◇ Delete</button>` +
+    `<span class="tlsep"></span><button class="tlb" data-tl="audio" title="Load a voice recording to animate to">♪ Audio${a ? ': ' + esc(a.name.slice(0, 16)) : ''}</button>${a ? '<button class="tlb" data-tl="loud" title="Rough mouth open and close from the loudness">Mouth from audio</button>' : ''}` +
+    `<button class="tlb" data-tl="draw" title="Load mouth drawings onto the timeline as references">✎ Drawings${anim.drawings.length ? ' (' + anim.drawings.length + ')' : ''}</button>${anim.drawings.length ? `<button class="tlb" data-tl="match" title="Ask Claude to key a shape mix for each drawing" ${sampleApi ? '' : 'disabled'}>Match with Claude</button><button class="tlb" data-tl="cleardr" title="Remove all drawings from the timeline">Clear drawings</button>` : ''}` +
+    `<span style="flex:1"></span><button class="tlb" data-tl="hide" title="Minimize the timeline">▾</button>`;
+  drawRange();
 }
+// keys shown on the time slider: the selected joints (or the rig being posed) and the current mesh's blend shapes
+function tlTracks() {
+  const out = []; for (const j of keyTargetsJoints()) if (j.anim) for (const t of Object.values(j.anim)) out.push(t);
+  const o = curMesh(); if (o && o.anim) for (const t of Object.values(o.anim)) out.push(t);
+  return out;
+}
+function tlKeyFrames() { const f = new Set(); tlTracks().forEach(t => t.forEach(k => f.add(k[0]))); return [...f].sort((a, b) => a - b); }
+function tlView() { const cv = $('#tlCanvas'), S = rangeS(), E = rangeE(), W = cv ? cv.clientWidth : 1; const cw = W / (E - S + 1); return { S, E, W, cw, x: f => (f - S + 0.5) * cw, f: x => S + Math.floor(x / cw) }; }
 function drawTimeline() {
   const cv = $('#tlCanvas'); if (!cv || !cv.offsetWidth) return;
-  const W = cv.width = cv.offsetWidth * (window.devicePixelRatio || 1), H = cv.height = cv.offsetHeight * (window.devicePixelRatio || 1), g = cv.getContext('2d'), k = W / Math.max(1, anim.end), dpr = window.devicePixelRatio || 1;
-  g.clearRect(0, 0, W, H); g.fillStyle = '#1e2024'; g.fillRect(0, 0, W, H);
+  const dpr = window.devicePixelRatio || 1, W = cv.width = cv.offsetWidth * dpr, H = cv.height = cv.offsetHeight * dpr, g = cv.getContext('2d');
+  const { S, E, cw: cwc } = tlView(), cw = cwc * dpr, X = f => (f - S + 0.5) * cw;
+  g.fillStyle = '#2b2d31'; g.fillRect(0, 0, W, H);
   const a = anim.audioId && audioStore.get(anim.audioId);
   if (a && a.buffer) {
-    const ch = a.buffer.getChannelData(0), sr = a.buffer.sampleRate; g.fillStyle = 'rgba(110,170,240,.35)';
-    for (let x = 0; x < W; x++) { const t0 = x / k / anim.fps, t1 = (x + 1) / k / anim.fps, s0 = Math.floor(t0 * sr), s1 = Math.min(ch.length, Math.floor(t1 * sr)); let m = 0; for (let s = s0; s < s1; s += 8) m = Math.max(m, Math.abs(ch[s])); const h = m * H * 0.9; g.fillRect(x, (H - h) / 2, 1, h); }
+    const ch = a.buffer.getChannelData(0), sr = a.buffer.sampleRate; g.fillStyle = 'rgba(95,208,122,.28)';
+    for (let x = 0; x < W; x++) { const t0 = (S + x / cw) / anim.fps, t1 = (S + (x + 1) / cw) / anim.fps, s0 = Math.floor(t0 * sr), s1 = Math.min(ch.length, Math.floor(t1 * sr)); let m = 0; for (let q = s0; q < s1; q += 8) m = Math.max(m, Math.abs(ch[q])); const h = m * H * 0.8; g.fillRect(x, H - 4 * dpr - h, 1, h); }
   }
-  const step = anim.end > 600 ? 120 : anim.end > 240 ? 24 : anim.end > 96 ? 12 : 6;
-  g.fillStyle = '#7d838d'; g.font = `${10 * dpr}px sans-serif`;
-  for (let f = 0; f <= anim.end; f += step) { const x = f * k; g.fillRect(x, 0, 1, H * 0.25); g.fillText(String(f), x + 3 * dpr, 11 * dpr); }
-  for (const d of anim.drawings) { const x = d.frame * k; g.fillStyle = '#ffb340'; g.fillRect(x - 1 * dpr, H - 12 * dpr, 3 * dpr, 12 * dpr); }
-  const o = curMesh(), jk = keyTargetsJoints().filter(j => j.anim);
-  if ((o && o.anim) || jk.length) {
-    const frames = new Set(); if (o && o.anim) Object.values(o.anim).forEach(t => t.forEach(kf => frames.add(kf[0])));
-    jk.forEach(j => Object.values(j.anim).forEach(t => t.forEach(kf => frames.add(kf[0]))));
-    g.fillStyle = '#f2d36b';
-    frames.forEach(f => { const x = f * k, y = H * 0.6, s = 4 * dpr; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath(); g.fill(); });
-  }
-  g.fillStyle = '#ff5a4a'; g.fillRect(anim.frame * k - 1, 0, 2 * dpr, H);
+  // the shift-dragged selection
+  if (TL.sel) { const a0 = Math.min(TL.sel.a, TL.sel.b), a1 = Math.max(TL.sel.a, TL.sel.b); g.fillStyle = 'rgba(255,90,74,.22)'; g.fillRect(X(a0) - cw / 2, 0, (a1 - a0 + 1) * cw, H); g.fillStyle = '#ff5a4a'; g.font = `${10 * dpr}px sans-serif`; g.fillText(`${a0}–${a1}`, X(a0) - cw / 2 + 3 * dpr, H - 5 * dpr); }
+  // current frame block
+  g.fillStyle = 'rgba(200,205,214,.33)'; g.fillRect(X(anim.frame) - cw / 2, 0, Math.max(cw, 2 * dpr), H);
+  // frame ticks and labels
+  const labelStep = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(s => s * cw >= 30 * dpr) || 1000;
+  const tickStep = cw >= 4 * dpr ? 1 : labelStep / (labelStep >= 10 ? 5 : labelStep);
+  g.fillStyle = '#6c717a';
+  for (let f = Math.ceil(S / tickStep) * tickStep; f <= E; f += tickStep) { const big = f % labelStep === 0; g.fillRect(Math.round(X(f)), big ? 14 * dpr : H - 9 * dpr, 1 * dpr, big ? H - 14 * dpr : 9 * dpr); }
+  g.fillStyle = '#b8bdc6'; g.font = `${10 * dpr}px sans-serif`; g.textAlign = 'left';
+  for (let f = Math.ceil(S / labelStep) * labelStep; f <= E; f += labelStep) g.fillText(String(f), Math.round(X(f)) + 3 * dpr, 11 * dpr);
+  // drawings
+  for (const d of anim.drawings) if (d.frame >= S && d.frame <= E) { g.fillStyle = '#ffb340'; g.fillRect(X(d.frame) - 1.5 * dpr, H - 7 * dpr, 3 * dpr, 7 * dpr); }
+  // keys: red bars, like Maya
+  g.fillStyle = '#ff4b3e'; const kw = Math.max(2 * dpr, Math.min(cw * 0.45, 6 * dpr));
+  for (const f of tlKeyFrames()) if (f >= S && f <= E) g.fillRect(X(f) - kw / 2, 16 * dpr, kw, H - 16 * dpr);
+  // current frame number
+  g.font = `bold ${11 * dpr}px sans-serif`; const lab = String(anim.frame), tw = g.measureText(lab).width, lx = Math.min(W - tw - 4 * dpr, Math.max(2 * dpr, X(anim.frame) + cw / 2 + 3 * dpr));
+  g.fillStyle = '#2b2d31'; g.fillRect(lx - 2 * dpr, 13 * dpr, tw + 4 * dpr, 13 * dpr); g.fillStyle = '#ff6a5c'; g.fillText(lab, lx, 23 * dpr);
+  const fi = $('#tlTrans [data-tl="frame"]'); if (fi && document.activeElement !== fi) fi.value = anim.frame;
 }
-function showTimeline(on) { $('#timeline').style.display = on ? 'flex' : 'none'; $('#tlTab').style.display = on ? 'none' : 'block'; $('#viewport').classList.toggle('tl-on', on); localStorage_set('pf.tlMin', on ? '0' : '1'); renderTimelineControls(); setTimeout(drawTimeline, 0); }
+function drawRange() {
+  const cv = $('#tlRange'); if (!cv || !cv.offsetWidth) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.width = cv.offsetWidth * dpr, H = cv.height = cv.offsetHeight * dpr, g = cv.getContext('2d');
+  const k = W / Math.max(1, anim.end), x0 = rangeS() * k, x1 = rangeE() * k;
+  g.fillStyle = '#1e2024'; g.fillRect(0, 3 * dpr, W, H - 6 * dpr);
+  g.fillStyle = '#5a5f69'; g.fillRect(x0, 3 * dpr, Math.max(6 * dpr, x1 - x0), H - 6 * dpr);
+  g.fillStyle = '#9aa0aa'; g.fillRect(x0, 3 * dpr, 4 * dpr, H - 6 * dpr); g.fillRect(Math.max(x0, x1 - 4 * dpr), 3 * dpr, 4 * dpr, H - 6 * dpr);
+  g.fillStyle = '#ff5a4a'; g.fillRect(anim.frame * k - dpr / 2, 3 * dpr, dpr, H - 6 * dpr);
+}
+function showTimeline(on) { $('#timeline').style.display = on ? 'flex' : 'none'; $('#tlTab').style.display = on ? 'none' : 'block'; $('#viewport').classList.toggle('tl-on', on); localStorage_set('pf.tlMin', on ? '0' : '1'); renderTimelineControls(); setTimeout(() => { drawTimeline(); drawRange(); }, 0); }
 $('#tlTab').addEventListener('click', () => showTimeline(true));
 
 /* ---------- Shape editor panel ---------- */
@@ -5711,36 +5797,108 @@ $('#fileShapeDraw').addEventListener('change', async e => {
 });
 
 function timelineShown() { return $('#timeline').style.display === 'flex'; }
-$('#tlControls').addEventListener('click', e => {
+function tlStep(d) { stopPlay(); setFrame(Math.max(rangeS(), Math.min(rangeE(), anim.frame + d))); }
+function tlJumpKey(d) {
+  stopPlay(); const fs = tlKeyFrames(); if (!fs.length) { toast('No keys on the selected joints or shapes.'); return; }
+  const f = d > 0 ? (fs.find(x => x > anim.frame) ?? fs[0]) : ([...fs].reverse().find(x => x < anim.frame) ?? fs[fs.length - 1]);
+  setFrame(f);
+}
+function tlDeleteKeys(a0, a1) {
+  let n = 0; for (const t of tlTracks()) for (let i = t.length - 1; i >= 0; i--) if (t[i][0] >= a0 && t[i][0] <= a1) { t.splice(i, 1); n++; }
+  if (n) { applyFrame(); renderShapePanel(); commit(n === 1 ? 'Delete key' : `Delete ${n} keys`); } else toast('No keys there.');
+  return n;
+}
+function tlMoveKeys(a0, a1, d) {
+  if (!d) return;
+  for (const t of tlTracks()) {
+    const moving = t.filter(k => k[0] >= a0 && k[0] <= a1), stay = t.filter(k => !(k[0] >= a0 && k[0] <= a1));
+    moving.forEach(k => { k[0] = Math.max(0, k[0] + d); });
+    const keep = stay.filter(k => !moving.some(m => m[0] === k[0]));
+    t.length = 0; t.push(...keep, ...moving); t.sort((x, y) => x[0] - y[0]);
+  }
+}
+function tlClick(e) {
   const b = e.target.closest('[data-tl]'); if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
   const k = b.dataset.tl;
-  if (k === 'play') togglePlay();
-  else if (k === 'start') setFrame(0);
-  else if (k === 'end') setFrame(anim.end);
+  if (k === 'play') togglePlay(1);
+  else if (k === 'back') togglePlay(-1);
+  else if (k === 'start') { stopPlay(); setFrame(rangeS()); }
+  else if (k === 'end') { stopPlay(); setFrame(rangeE()); }
+  else if (k === 'prevFrame') tlStep(-1);
+  else if (k === 'nextFrame') tlStep(1);
+  else if (k === 'prevKey') tlJumpKey(-1);
+  else if (k === 'nextKey') tlJumpKey(1);
   else if (k === 'key') keyShapes();
-  else if (k === 'delkey') deleteKeysAtFrame();
+  else if (k === 'delkey') { if (TL.sel) { tlDeleteKeys(Math.min(TL.sel.a, TL.sel.b), Math.max(TL.sel.a, TL.sel.b)); TL.sel = null; drawTimeline(); } else deleteKeysAtFrame(); }
+  else if (k === 'auto') { anim.autoKey = !anim.autoKey; renderTimelineControls(); }
   else if (k === 'audio') $('#fileAudio').click();
   else if (k === 'loud') mouthFromLoudness();
   else if (k === 'draw') $('#fileDraw').click();
   else if (k === 'match') matchDrawings(true);
   else if (k === 'cleardr') confirmModal('Remove all drawings from the timeline? Keys stay.', () => { anim.drawings = []; renderTimelineControls(); drawTimeline(); updateRefCard(); commit('Clear drawings'); });
   else if (k === 'hide') showTimeline(false);
-  else if (k === 'loop') { anim.loop = !anim.loop; localStorage_set('pf.loop', anim.loop ? '1' : '0'); renderTimelineControls(); }
-});
-$('#tlControls').addEventListener('change', e => {
-  const k = e.target.dataset.tl;
-  if (k === 'frame') setFrame(+e.target.value || 0);
-  else if (k === 'endf') { anim.end = Math.max(1, Math.round(+e.target.value || 120)); if (anim.frame > anim.end) anim.frame = anim.end; renderTimelineControls(); drawTimeline(); commit('Timeline length'); }
+  else if (k === 'loop') { const m = anim.loopMode || 'loop'; anim.loopMode = m === 'loop' ? 'once' : m === 'once' ? 'osc' : 'loop'; anim.loop = anim.loopMode !== 'once'; localStorage_set('pf.loopMode', anim.loopMode); renderTimelineControls(); }
+}
+function tlChange(e) {
+  const k = e.target.dataset.tl, v = Math.round(+e.target.value);
+  if (k === 'frame') setFrame(v || 0);
+  else if (k === 'endf') { anim.end = Math.max(1, v || 120); if (anim.re != null && anim.re > anim.end) anim.re = null; if (anim.frame > anim.end) anim.frame = anim.end; renderTimelineControls(); drawTimeline(); commit('Timeline length'); }
+  else if (k === 'rs') { anim.rs = Math.max(0, Math.min(rangeE() - 1, v || 0)); renderTimelineControls(); drawTimeline(); }
+  else if (k === 're') { anim.re = Math.max(rangeS() + 1, Math.min(anim.end, v || anim.end)); if (anim.re === anim.end) anim.re = null; renderTimelineControls(); drawTimeline(); }
   else if (k === 'fps') { anim.fps = +e.target.value; drawTimeline(); commit('Frame rate'); }
-  else if (k === 'auto') anim.autoKey = e.target.checked;
-});
+}
+for (const id of ['#tlControls', '#tlTrans']) { $(id).addEventListener('click', tlClick); $(id).addEventListener('change', tlChange); }
 
-{
-  const cv = $('#tlCanvas'); let scrub = false;
-  const at = e => { const r = cv.getBoundingClientRect(); setFrame((e.clientX - r.left) / r.width * anim.end); const fi = $('#tlControls [data-tl="frame"]'); if (fi) fi.value = anim.frame; };
-  cv.addEventListener('pointerdown', e => { scrub = true; cv.setPointerCapture(e.pointerId); if (anim.playing) togglePlay(); at(e); });
-  cv.addEventListener('pointermove', e => { if (scrub) at(e); });
-  cv.addEventListener('pointerup', () => { scrub = false; });
+{ // time slider: drag to scrub, Shift-drag to select a range of keys, drag a selection to move its keys
+  const cv = $('#tlCanvas');
+  const fAt = e => { const r = cv.getBoundingClientRect(), v = tlView(); return Math.max(v.S, Math.min(v.E, v.f(e.clientX - r.left))); };
+  cv.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    cv.setPointerCapture(e.pointerId); stopPlay();
+    const f = fAt(e);
+    if (e.shiftKey) { TL.sel = { a: f, b: f }; TL.drag = { mode: 'select' }; drawTimeline(); return; }
+    if (TL.sel && f >= Math.min(TL.sel.a, TL.sel.b) && f <= Math.max(TL.sel.a, TL.sel.b)) { TL.drag = { mode: 'move', from: f, d: 0, snap: JSON.stringify(tlTracks()) }; cv.style.cursor = 'grabbing'; return; }
+    TL.sel = null; TL.drag = { mode: 'scrub' }; setFrame(f);
+  });
+  cv.addEventListener('pointermove', e => {
+    const D = TL.drag; if (!D) return; const f = fAt(e);
+    if (D.mode === 'scrub') { if (f !== anim.frame) setFrame(f); }
+    else if (D.mode === 'select') { TL.sel.b = f; drawTimeline(); }
+    else if (D.mode === 'move') {
+      const d = f - D.from; if (d === D.d) return;
+      const a0 = Math.min(TL.sel.a, TL.sel.b), a1 = Math.max(TL.sel.a, TL.sel.b);
+      if (a0 + d < 0) return;
+      tlMoveKeys(a0, a1, d - D.d); TL.sel.a += d - D.d; TL.sel.b += d - D.d; D.d = d; applyFrame();
+    }
+  });
+  cv.addEventListener('pointerup', () => {
+    const D = TL.drag; TL.drag = null; cv.style.cursor = '';
+    if (D && D.mode === 'move' && D.d) commit(`Move keys ${D.d > 0 ? '+' : ''}${D.d}`);
+    if (D && D.mode === 'select' && TL.sel && TL.sel.a === TL.sel.b && !tlKeyFrames().includes(TL.sel.a)) { TL.sel = null; drawTimeline(); }
+  });
+}
+{ // range slider: drag the ends to trim, the middle to slide, double-click for everything
+  let drag = null;
+  const host = $('#tlControls');
+  const fx = (e, cv) => { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * anim.end; };
+  host.addEventListener('pointerdown', e => {
+    const cv = e.target.closest('#tlRange'); if (!cv) return;
+    const f = fx(e, cv), S = rangeS(), E = rangeE(), tol = anim.end / cv.clientWidth * 7;
+    drag = { cv, mode: Math.abs(f - S) < tol ? 's' : Math.abs(f - E) < tol ? 'e' : (f > S && f < E ? 'pan' : 'jump'), f0: f, S, E };
+    if (drag.mode === 'jump') { const w = E - S; anim.rs = Math.max(0, Math.round(f - w / 2)); anim.re = anim.rs + w; drag.mode = 'pan'; drag.S = anim.rs; drag.E = anim.re; }
+    cv.setPointerCapture(e.pointerId);
+  });
+  host.addEventListener('pointermove', e => {
+    if (!drag) return; const f = fx(e, drag.cv), d = Math.round(f - drag.f0);
+    if (drag.mode === 's') anim.rs = Math.max(0, Math.min(drag.E - 1, drag.S + d));
+    else if (drag.mode === 'e') anim.re = Math.max(drag.S + 1, Math.min(anim.end, drag.E + d));
+    else { const w = drag.E - drag.S, s0 = Math.max(0, Math.min(anim.end - w, drag.S + d)); anim.rs = s0; anim.re = s0 + w; }
+    if (anim.re === anim.end) anim.re = null;
+    const a = $('#tlControls [data-tl="rs"]'), b = $('#tlControls [data-tl="re"]'); if (a) a.value = rangeS(); if (b) b.value = rangeE();
+    drawRange(); drawTimeline();
+  });
+  host.addEventListener('pointerup', () => { drag = null; });
+  host.addEventListener('dblclick', e => { if (e.target.closest('#tlRange')) { anim.rs = null; anim.re = null; renderTimelineControls(); drawTimeline(); } });
 }
 $('#fileAudio').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadAudio(f).then(() => commit('Load audio')); });
 $('#fileDraw').addEventListener('change', e => { const fs = e.target.files; if (fs && fs.length) addDrawings([...fs]); e.target.value = ''; });
@@ -5750,7 +5908,7 @@ $('#refCard').addEventListener('click', e => {
   else if (b.dataset.rc === 'match') matchDrawings(false);
   else if (b.dataset.rc === 'fade') { anim.refOpacity = anim.refOpacity > 0.6 ? 0.45 : anim.refOpacity > 0.3 ? 0.2 : 0.85; updateRefCard(); }
 });
-window.addEventListener('resize', () => drawTimeline());
+window.addEventListener('resize', () => { drawTimeline(); drawRange(); });
 renderTimelineControls();
 
 
@@ -8803,7 +8961,7 @@ if (saved) {
   } catch (e) { }
 }
 startFresh();
-anim.loop = localStorage_get('pf.loop') !== '0';
+anim.loopMode = localStorage_get('pf.loopMode') || (localStorage_get('pf.loop') === '0' ? 'once' : 'loop'); anim.loop = anim.loopMode !== 'once';
 showTimeline(localStorage_get('pf.tlMin') !== '1');
 render();
 let tourSeen = false;
