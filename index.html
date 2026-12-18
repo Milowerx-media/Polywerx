@@ -3564,7 +3564,8 @@ async function importGLB(f) {
       const chain = []; for (let n = b; n && n.isBone && !jointOf.has(n); n = n.parent) chain.unshift(n);
       for (const n of chain) {
         const pj = n.parent && n.parent.isBone ? jointOf.get(n.parent) : null;
-        const j = makeJointObject({ name: uniqueName((n.name || 'joint').replace(/[^\w]/g, '_') + '_'), parentId: pj ? pj.id : null, radius: r6(tall * 0.018) });
+        const nm0 = (n.userData && n.userData.name ? n.userData.name : n.name || 'joint').replace(/[^\w.]/g, '_');
+        const j = makeJointObject({ name: objects.some(o => o.name === nm0) ? uniqueName(nm0 + '_') : nm0, parentId: pj ? pj.id : null, radius: r6(tall * 0.018) });
         (pj ? pj.node : scene).add(j.node);
         if (pj) { j.node.position.copy(n.position); j.node.quaternion.copy(n.quaternion); j.node.scale.copy(n.scale); }
         else n.matrixWorld.decompose(j.node.position, j.node.quaternion, j.node.scale);
@@ -7074,6 +7075,18 @@ function pupRigFrom(o) {
   const suf = root.rigSuffix || '', strip = n => { n = n.replace(/^.*[:|]/, ''); return suf && n.endsWith(suf) ? n.slice(0, -suf.length) : n; };
   const J = {};
   for (const [k, names] of Object.entries(PUP_ALIASES)) J[k] = all.find(j => names.includes(strip(j.name))) || null;
+  // other naming styles (Blender "thigh.L", "upperarm_R", "LeftForearm", "shin.R.001"...): match by words and side
+  const used = new Set(Object.values(J).filter(Boolean));
+  const norm = n => strip(n).replace(/[._\-\s]*\d+$/, '');
+  const sideOf = n => { const t = norm(n); if (/^left/i.test(t) || /^l[._\-\s]/i.test(t) || /^L[A-Z]/.test(t)) return 'L_'; if (/^right/i.test(t) || /^r[._\-\s]/i.test(t) || /^R[A-Z]/.test(t)) return 'R_'; if (/[._\-\s](l|left)$/i.test(t) || /[a-z]L$/.test(t)) return 'L_'; if (/[._\-\s](r|right)$/i.test(t) || /[a-z]R$/.test(t)) return 'R_'; return null; };
+  const core = n => norm(n).replace(/^(left|right)|(left|right)$/i, '').replace(/^[lr][._\-\s]|[._\-\s][lr]$/i, '').replace(/^[LR]([A-Z])/, '$1').replace(/([a-z])[LR]$/, '$1').toLowerCase().replace(/[^a-z]/g, '');
+  const WORDS = { Shoulder: ['upperarm', 'arm', 'shoulder'], Elbow: ['forearm', 'lowerarm', 'elbow'], Wrist: ['hand', 'wrist'], Hip: ['thigh', 'upleg', 'upperleg', 'hip'], Knee: ['shin', 'calf', 'lowerleg', 'leg', 'knee'], Ankle: ['foot', 'ankle'] };
+  for (const [part, words] of Object.entries(WORDS)) for (const sd of ['L_', 'R_']) {
+    const k = sd + part; if (J[k]) continue;
+    for (const w of words) { const j = all.find(x => !used.has(x) && sideOf(x.name) === sd && core(x.name) === w); if (j) { J[k] = j; used.add(j); break; } }
+  }
+  const MID = { Hips: ['hips', 'pelvis', 'root'], Spine: ['spine'], Chest: ['chest', 'spine2', 'upperchest'], Neck: ['neck'], Head: ['head'] };
+  for (const [k, words] of Object.entries(MID)) if (!J[k]) { const j = all.find(x => !used.has(x) && !sideOf(x.name) && words.includes(core(x.name))); if (j) { J[k] = j; used.add(j); } }
   if (!J.HeadTop) J.HeadTop = J.Head;
   if (!J.Hips) J.Hips = root;
   const mesh = objects.find(m => m.kind === 'mesh' && (m.skin || m._skinHold) && (m.skin || m._skinHold).jointIds.includes(root.id));
