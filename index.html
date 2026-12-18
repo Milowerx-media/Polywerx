@@ -1128,11 +1128,13 @@ function rebuildObjOverlay(o) {
   const hidF = o.hidden && o.hidden.size ? o.hidden : null, visV = hidF ? visVerts(o) : null;
   const selected = sel.objects.includes(o.id);
   const wireShown = display.mode === 'wire' || display.wireOnShaded;
+  if (tool === 'paint' && paint.mesh === o.id && !wireShown) return; // nothing over the weight colours while painting
   if (!isTarget && !selected && !wireShown) return;
   const color = isTarget ? COL.comp : selected ? (active() === o ? COL.active : COL.sel) : COL.wire;
   let line;
   if (o.skin || hasShapes(o)) {
-    const wm = new THREE.MeshBasicMaterial({ color, wireframe: true });
+    const dense = node.geometry.attributes.position.count > 60000;
+    const wm = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: dense, opacity: dense ? 0.18 : 1 });
     line = o.skin ? new THREE.SkinnedMesh(node.geometry, wm) : new THREE.Mesh(node.geometry, wm);
     line.userData.sharedGeo = true;
     if (o.skin && node.skeleton) line.bind(node.skeleton, node.bindMatrix);
@@ -2007,7 +2009,12 @@ function updateWeightsDisplay() {
    Paint skin weights (Maya-style brush)
    ============================================================ */
 const paint = { mesh: null, joint: null, mode: 'add', value: 1, strength: 0.5, radius: 0.25, piece: false, mirror: true, stroking: false, last: 0 };
-const brush = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...Array(48).keys()].map(i => new THREE.Vector3(Math.cos(i / 48 * Math.PI * 2), Math.sin(i / 48 * Math.PI * 2), 0))), new THREE.LineBasicMaterial({ color: 0xffe066, depthTest: false, transparent: true }));
+// weight brush: a filled disc with a bold rim and an inner ring where the falloff starts, coloured by mode
+const brush = new THREE.Group();
+const brushMats = { fill: new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.13, depthTest: false, side: THREE.DoubleSide }), rim: new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }), inner: new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.45, depthTest: false, side: THREE.DoubleSide }) };
+brush.add(new THREE.Mesh(new THREE.CircleGeometry(1, 48), brushMats.fill), new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 64), brushMats.rim), new THREE.Mesh(new THREE.RingGeometry(0.48, 0.52, 48), brushMats.inner), new THREE.Mesh(new THREE.CircleGeometry(0.04, 16), brushMats.rim));
+brush.children.forEach(c => { c.renderOrder = 1000; c.raycast = () => { }; });
+const BRUSH_COL = { add: 0xffd23a, remove: 0x4aa8ff, replace: 0xff8a3c, smooth: 0x5fd07a };
 brush.renderOrder = 1000; brush.visible = false; brush.raycast = () => { }; scene.add(brush);
 function paintMesh() { const o = byId(paint.mesh); return o && o.kind === 'mesh' && o.skin ? o : null; }
 function startPaint() {
@@ -2022,6 +2029,8 @@ function startPaint() {
   if (a && a.kind === 'joint' && o.skin.jointIds.includes(a.id)) paint.joint = a.id;
   if (!o.skin.jointIds.includes(paint.joint)) paint.joint = (o.skin.jointIds.map(byId).find(j => j && /^Head\d*$/.test(j.name)) || byId(o.skin.jointIds[0])).id;
   o._paintCache = null;
+  // start with a brush that suits the model's size (about a wrist wide), once per mesh
+  if (paint._sizedFor !== o.id) { const bb = new THREE.Box3().setFromObject(o.node), d = bb.getSize(V()).length(); if (d > 0) paint.radius = r3(Math.min(3, Math.max(0.02, d * 0.045))); paint._sizedFor = o.id; }
   sel.objects = [o.id];
   return true;
 }
@@ -2145,6 +2154,7 @@ function updateBrush(e) {
   brush.position.copy(h.point).addScaledVector(n, paint.radius * 0.02);
   brush.quaternion.setFromUnitVectors(V(0, 0, 1), n);
   brush.scale.setScalar(paint.radius);
+  const col = BRUSH_COL[paint.mode] || 0xffe066; for (const m of Object.values(brushMats)) m.color.setHex(col);
 }
 
 /* ============================================================
@@ -4418,7 +4428,7 @@ function renderAttr() {
       row('Whole pieces', `<input type="checkbox" data-k="paint.piece" ${paint.piece ? 'checked' : ''}>`, 'One click sets a whole separate part, like an eye or an antler') +
       row('Mirror L/R', `<input type="checkbox" data-k="paint.mirror" ${paint.mirror ? 'checked' : ''}>`) +
       `<div class="btns">${btn('rig.flood', 'Flood')}${btn('tool.select', 'Done', true)}</div>` +
-      `<div class="note">Red means this joint fully moves that spot, blue means not at all. Click a joint in the viewport to paint it instead. To make an eye or antler follow the head: choose the Head joint, pick <b>Replace</b> with value 1, tick <b>Whole pieces</b>, and click the part. Pose a joint first (Rotate tool) to watch the effect while you paint. Right-drag still orbits.</div>`);
+      `<div class="note">Red means this joint fully moves that spot, blue means not at all. Click a joint in the viewport to paint it instead. To make an eye or antler follow the head: choose the Head joint, pick <b>Replace</b> with value 1, tick <b>Whole pieces</b>, and click the part. Pose a joint first (Rotate tool) to watch the effect while you paint. Alt+drag orbits, [ and ] resize the brush.</div>`);
   }
   if (tool === 'sculpt' && sculpt.session && sculpt.session.o === o) h += sculptAttrHTML(o);
   if (sel.mode !== 'object') {
