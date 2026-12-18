@@ -3583,6 +3583,13 @@ async function importGLB(f) {
         jointOf.set(n, j); made.push(j);
       }
     }
+    // small joints (fingers, toes, face) get small markers so they don't hide the model
+    scene.updateMatrixWorld(true);
+    for (const j of made) {
+      const p = j.node.getWorldPosition(V()); let d = Infinity;
+      for (const k of made) if (k !== j && (k.parentId === j.id || j.parentId === k.id)) d = Math.min(d, p.distanceTo(k.node.getWorldPosition(V())));
+      if (isFinite(d)) { j.radius = r6(Math.max(tall * 0.004, Math.min(tall * 0.018, d * 0.3))); j.icon.scale.setScalar(j.radius); }
+    }
     // meshes
     const meshes = []; root.traverse(n => { if (n.isMesh) meshes.push(n); });
     const newMeshes = [];
