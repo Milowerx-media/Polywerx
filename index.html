@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Polywerx</title>
+<meta name="claude:search" content="A 3D modeling, sculpting, rigging and animation studio that runs in the browser, laid out like Maya with shelves, an outliner and a timeline. Includes a hair and fur tool with physics, 2D drawing, lights, STL, OBJ and GLB import and export, and support for plug-ins.">
 <meta name="theme-color" content="#232529">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -253,6 +254,16 @@ body.sf #tlTab{display:none !important}
 .d2-rec{display:flex;gap:3px;align-items:center;padding:0 10px 8px;color:var(--muted);font-size:10.5px}.d2-rec button{width:20px}
 #lightPanel{position:absolute;right:116px;top:34px;width:310px;max-height:calc(100% - 60px);display:none;flex-direction:column;background:rgba(44,46,51,.98);border:1px solid #111;border-radius:8px;z-index:8;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 #lightPanel .sp-head{display:flex;align-items:center;padding:7px 10px;border-bottom:1px solid #1b1c1f;font-weight:600}#lightPanel .sp-head span{flex:1}
+#viewport.tl-on .plugPanel{max-height:calc(100% - 130px)}
+.plugPanel{position:absolute;right:116px;top:34px;max-height:calc(100% - 60px);display:none;flex-direction:column;background:rgba(44,46,51,.98);border:1px solid #111;border-radius:8px;z-index:8;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.plugPanel .sp-head{display:flex;align-items:center;padding:7px 10px;border-bottom:1px solid #1b1c1f;font-weight:600;cursor:move;touch-action:none}.plugPanel .sp-head span{flex:1}
+.plugPanel .sp-head button{background:none;border:0;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
+.pp-body{overflow:auto;padding-bottom:6px}
+.appWin{height:calc(100% - 60px)}.appWin .pp-body{flex:1;display:flex;flex-direction:column;padding:0}.appWin iframe{flex:1;border:0;width:100%;background:#fff}
+@media (max-width:760px){.plugPanel{right:8px;top:auto;bottom:8px;max-height:52%}#viewport.tl-on .plugPanel{bottom:84px;max-height:48%}}
+body.sf .plugPanel{display:none !important}
+#pmBody h4{margin:10px 0 4px}#pmBody h4:first-child{margin-top:0}
+.pm-it{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid #1b1c1f}.pm-tx{flex:1;min-width:0;overflow-wrap:anywhere}.pm-tx span,.pm-tx div{color:var(--muted);font-size:11.5px}.pm-tx .pm-err{color:#ff9a85}
 #lpX{background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer}
 #lpBody{overflow:auto;padding-bottom:6px}
 .lp-opts{display:flex;gap:10px;padding:2px 10px 6px;font-size:11px;color:var(--muted);flex-wrap:wrap}.lp-opts label{display:flex;gap:4px;align-items:center}
@@ -410,6 +421,14 @@ const TLI = {
 };
 const tlIcon = (k, t, cls = '', title = '') => `<button class="tlx ${cls}" data-tl="${k}" title="${title}"><svg viewBox="0 0 16 16">${TLI[t]}</svg></button>`;
 const TL = { sel: null, drag: null };
+/* plug-in host state (defined early: scenes load and commit during start-up) */
+const PLUG = {
+  list: new Map(), hooks: { frame: [], select: [], commit: [], beforeCommit: [], load: [] }, importers: [], tool: null, last: 0,
+  emit(ev, ...a) {
+    for (const h of this.hooks[ev].slice()) try { h.fn(...a); h.bad = 0; }
+      catch (e) { h.bad = (h.bad || 0) + 1; if (h.bad === 1) console.error(`[plug-in ${h.p.name}]`, e); if (h.bad === 20) { this.hooks[ev].splice(this.hooks[ev].indexOf(h), 1); h.p.error = e.message; toast(`${h.p.name} kept failing, so part of it was stopped: ${e.message}`); } }
+  }
+};
 
 /* ============================================================
    Polygon mesh data: verts [[x,y,z]], faces [{v:[i..], uv:[[u,v]..]}]
@@ -1015,7 +1034,7 @@ function refreshMaterial(o) {
 /* ---------- Object creation ---------- */
 function newId() { return 'n' + (idCounter++); }
 function makeMeshObject(rec) {
-  const o = { id: rec.id || newId(), name: rec.name, kind: 'mesh', parentId: rec.parentId || null, pm: rec.pm, prim: rec.prim || null, smoothAngle: rec.smoothAngle ?? 60, mat: Object.assign(defaultMat(), rec.mat || {}), skin: rec.skin || null, shapes: rec.shapes || [], hidden: new Set(rec.hidden || []), layers: rec.layers ? JSON.parse(JSON.stringify(rec.layers)) : [], activeLayer: rec.activeLayer ?? -1, anim: rec.anim ? JSON.parse(JSON.stringify(rec.anim)) : null, draw2d: rec.draw2d ? JSON.parse(JSON.stringify(rec.draw2d)) : null, ref: rec.ref ? { ...rec.ref } : null, faceRig: rec.faceRig ? JSON.parse(JSON.stringify(rec.faceRig)) : null, vcol: rec.vcol || null };
+  const o = { id: rec.id || newId(), name: rec.name, kind: 'mesh', parentId: rec.parentId || null, pm: rec.pm, prim: rec.prim || null, smoothAngle: rec.smoothAngle ?? 60, mat: Object.assign(defaultMat(), rec.mat || {}), skin: rec.skin || null, shapes: rec.shapes || [], hidden: new Set(rec.hidden || []), layers: rec.layers ? JSON.parse(JSON.stringify(rec.layers)) : [], activeLayer: rec.activeLayer ?? -1, anim: rec.anim ? JSON.parse(JSON.stringify(rec.anim)) : null, draw2d: rec.draw2d ? JSON.parse(JSON.stringify(rec.draw2d)) : null, ref: rec.ref ? { ...rec.ref } : null, faceRig: rec.faceRig ? JSON.parse(JSON.stringify(rec.faceRig)) : null, vcol: rec.vcol || null, ext: rec.ext ? JSON.parse(JSON.stringify(rec.ext)) : null };
   o.node = buildMeshNode(o);
   objects.push(o);
   return o;
@@ -1273,6 +1292,7 @@ function onSelChanged() {
   if (tool === 'sculpt' && sculpt.session && !sel.objects.includes(sculpt.session.o.id)) { const nx = curMesh(); sculptEnd(); if (nx) sculptBegin(nx); else { tool = 'select'; renderShelf(); } }
   updateOverlays(); updateGizmo(); renderOutliner(); renderAttr(); updateWeightsDisplay(); updateHUD();
   renderShapePanel(); drawTimeline(); updateRefCard();
+  PLUG.emit('select');
 }
 function compKey() { return sel.target + ':' + sel.mode + ':' + [...sel.comp].sort((a, b) => a - b).join(','); }
 function onCompChanged() { const t = target(); if (t) rebuildObjOverlay(t); updateGizmo(); renderAttr(); updateHUD(); }
@@ -1444,7 +1464,7 @@ function updateGizmo() {
   tc.detach();
   tc.setSpace(display.space);
   if (tool === 'sculpt' && sfGizmoOn()) { tc.setMode(SF.gmode); applySnap(); const a = active(); if (a && isShown(a)) tc.attach(a.node); return; }
-  if (tool === 'select' || tool === 'joint' || tool === 'paint' || tool === 'sculpt' || tool === 'lasso' || tool === 'draw2d' || tool === 'puppet') return;
+  if (tool === 'select' || tool === 'joint' || tool === 'paint' || tool === 'sculpt' || tool === 'lasso' || tool === 'draw2d' || tool === 'puppet' || tool === 'plugin') return;
   tc.setMode(pivotEdit.on ? 'translate' : tool === 'move' ? 'translate' : tool === 'rotate' ? 'rotate' : 'scale');
   applySnap();
   if (pivotEdit.on && sel.mode === 'object') {
@@ -1589,6 +1609,11 @@ canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (tc.dragging || tc.axis) return;
   if (tool === 'joint') { placeJoint(e); return; }
+  if (tool === 'plugin') {
+    let took = false; try { took = PLUG.tool.down && PLUG.tool.down(e); } catch (err) { plugFail(PLUG.tool.p, err); }
+    if (took) PLUG.tool.busy = true; else nav = { type: e.shiftKey ? 'pan' : 'orbit', x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, menu: null, moved: false };
+    canvas.setPointerCapture(e.pointerId); return;
+  }
   if (tool === 'paint') {
     const o = paintMesh();
     const hit = pickObject(e);
@@ -1640,6 +1665,7 @@ canvas.addEventListener('pointermove', e => {
     updateCamera();
     return;
   }
+  if (tool === 'plugin') { if (PLUG.tool.move) try { PLUG.tool.move(e, !!PLUG.tool.busy); } catch (err) { plugFail(PLUG.tool.p, err); } return; }
   if (tool === 'paint') {
     updateBrush(e);
     if (paint.stroking && !paint.piece) { const now = performance.now(); if (now - paint.last > 30) { paint.last = now; paintStroke(e); } }
@@ -1663,6 +1689,7 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerup', e => {
   if (nav) { const n = nav; nav = null; if (n.menu && !n.moved) openContextMenu(n.menu); return; }
+  if (tool === 'plugin') { if (PLUG.tool.busy) { PLUG.tool.busy = false; if (PLUG.tool.up) try { PLUG.tool.up(e); } catch (err) { plugFail(PLUG.tool.p, err); } } return; }
   if (paint.stroking) { paint.stroking = false; commit('Paint weights'); return; }
   if (sculpt.stroke) { sculptStrokeEnd(); return; }
   if (PUP.drag) { pupUp(); return; }
@@ -1689,7 +1716,7 @@ canvas.addEventListener('dblclick', e => {
   applySet(sel.comp, [...edgeLoop(getTopo(o), c)], e.shiftKey ? 'add' : 'replace');
   onCompChanged();
 });
-canvas.addEventListener('pointerleave', () => { $('#d2Cursor').style.display = 'none'; if (tool === 'sculpt' && !sculpt.stroke) sculptRing.visible = sculptRing2.visible = false; });
+canvas.addEventListener('pointerleave', () => { if (tool === 'plugin' && PLUG.tool.leave) PLUG.tool.leave(); $('#d2Cursor').style.display = 'none'; if (tool === 'sculpt' && !sculpt.stroke) sculptRing.visible = sculptRing2.visible = false; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist *= Math.exp(e.deltaY * 0.0012); updateCamera(); }, { passive: false });
 
 function frameBox(box) {
@@ -2245,7 +2272,7 @@ const cmd = {
       const o = byId(id);
       if (!o || o.kind === 'joint') continue;
       let n;
-      if (o.kind === 'mesh') n = makeMeshObject({ name: uniqueName(o.name.replace(/\d+$/, '')), pm: o.pm.clone(), prim: o.prim && JSON.parse(JSON.stringify(o.prim)), smoothAngle: o.smoothAngle, mat: JSON.parse(JSON.stringify(o.mat)), shapes: JSON.parse(JSON.stringify(serializeShapes(o))) });
+      if (o.kind === 'mesh') n = makeMeshObject({ name: uniqueName(o.name.replace(/\d+$/, '')), pm: o.pm.clone(), prim: o.prim && JSON.parse(JSON.stringify(o.prim)), smoothAngle: o.smoothAngle, mat: JSON.parse(JSON.stringify(o.mat)), shapes: JSON.parse(JSON.stringify(serializeShapes(o))), ext: o.ext });
       else { n = makeLightObject({ light: JSON.parse(JSON.stringify(o.light)) }); }
       n.parentId = o.parentId;
       (o.node.parent || scene).add(n.node);
@@ -3747,7 +3774,11 @@ async function readImportFile(f) {
     sel.objects = [o.id]; onSelChanged(); frameSelection(false); commit('Import OBJ'); try { sfAfterLoad(); } catch (e2) { }
     toast(`Imported ${pm.verts.length} verts, ${pm.faces.length} faces${missing ? ' (no UVs in file, box-projected)' : ''}.`);
   } else if (/\.(glb|gltf)$/i.test(f.name)) importGLB(f);
-  else toast('Polywerx can import .stl, .obj, .glb and .gltf files.');
+  else if (/\.js$/i.test(f.name)) plugInstallFile(f);
+  else {
+    const im = PLUG.importers.find(x => x.ext.some(k => f.name.toLowerCase().endsWith(k)));
+    if (im) { try { await im.read(f); } catch (e) { plugFail(im.p, e, 'import'); } } else toast('Polywerx can import .stl, .obj, .glb and .gltf files. A plug-in can add more.');
+  }
 }
 
 /* ============================================================
@@ -3759,7 +3790,7 @@ function serialize(withTextures) {
     app: 'Polywerx', version: 1, nextId: idCounter,
     objects: objects.map(o => {
       const b = { id: o.id, name: o.name, kind: o.kind, parentId: o.parentId, visible: o.node.visible, t: [...o.node.position.toArray(), ...o.node.quaternion.toArray(), ...o.node.scale.toArray()] };
-      if (o.kind === 'mesh') Object.assign(b, { pm: { verts: o._editingShape ? o._base : o.pm.verts, faces: o.pm.faces }, prim: o.prim, smoothAngle: o.smoothAngle, mat: o.mat, skin: o._skinHold || o.skin, shapes: serializeShapes(o), hidden: o.hidden && o.hidden.size ? [...o.hidden] : undefined, layers: o.layers && o.layers.length ? o.layers : undefined, activeLayer: o.activeLayer, anim: hasKeys(o) ? o.anim : undefined, draw2d: o.draw2d || undefined, ref: o.ref || undefined, faceRig: o.faceRig || undefined, vcol: o.vcol && o.vcol.length === o.pm.verts.length * 3 ? o.vcol : undefined });
+      if (o.kind === 'mesh') Object.assign(b, { pm: { verts: o._editingShape ? o._base : o.pm.verts, faces: o.pm.faces }, prim: o.prim, smoothAngle: o.smoothAngle, mat: o.mat, skin: o._skinHold || o.skin, shapes: serializeShapes(o), hidden: o.hidden && o.hidden.size ? [...o.hidden] : undefined, layers: o.layers && o.layers.length ? o.layers : undefined, activeLayer: o.activeLayer, anim: hasKeys(o) ? o.anim : undefined, draw2d: o.draw2d || undefined, ref: o.ref || undefined, faceRig: o.faceRig || undefined, ext: o.ext && Object.keys(o.ext).length ? o.ext : undefined, vcol: o.vcol && o.vcol.length === o.pm.verts.length * 3 ? o.vcol : undefined });
       if (o.kind === 'light') b.light = o.light;
       if (o.kind === 'joint') Object.assign(b, { radius: o.radius, rig: o.rig || false, rigFor: o.rigFor || null, rigSuffix: o.rigSuffix || '', rig2d: o.rig2d || undefined, rigParts: o.rigParts || undefined, faceOf: o.faceOf || undefined, faceName: o.faceName || undefined, faceColor: o.faceColor ?? undefined, anim: hasKeys(o) ? o.anim : undefined });
       return b;
@@ -3821,6 +3852,7 @@ function deserialize(data, keepSel) {
   if (tool === 'sculpt' && !sculpt.session && !sfGizmoOn()) { const so = byId(sculpt.mesh); if (so && so.kind === 'mesh') sculptBegin(so); else { tool = 'select'; renderShelf(); } }
   if (tool === 'sculpt' && sfGizmoOn()) setTimeout(() => { updateGizmo(); renderSF(); }, 0);
   renderTimelineControls(); drawTimeline(); renderShapePanel(); updateRefCard();
+  PLUG.emit('load');
 }
 const history = { stack: [], index: -1 };
 function snapshot() {
@@ -3831,6 +3863,7 @@ function snapshot() {
 }
 function fromSnapshot(e) { const d = JSON.parse(e.meta); d.objects = e.objs.map(x => JSON.parse(x)); return d; }
 function commit(label) {
+  PLUG.emit('beforeCommit', label);
   const snap = snapshot();
   history.stack = history.stack.slice(0, history.index + 1);
   history.stack.push({ ...snap, label });
@@ -3838,6 +3871,7 @@ function commit(label) {
   history.index = history.stack.length - 1;
   scheduleAutosave();
   updateHUD();
+  PLUG.emit('commit', label);
 }
 function undo() {
   if (history.index <= 0) { toast('Nothing to undo.'); return; }
@@ -3946,7 +3980,7 @@ async function exportOBJ() {
     offerFile('model_obj.zip', blob, obj);
   } else offerFile('model.obj.txt', obj, obj);
 }
-async function exportGLB() {
+async function exportGLB(sink) {
   if (shapeEdit) endShapeEdit();
   if (tool === 'sculpt' || tool === 'lasso') setTool('select');
   if (sel.mode !== 'object') setMode('object');
@@ -3955,7 +3989,7 @@ async function exportGLB() {
   const animRoot = objects.find(o => o.kind === 'mesh' && hasKeys(o) && isShown(o));
   if (animRoot) { const r = rootOf(animRoot); list = [r, ...list.filter(o => o !== r)]; }
   if (!list.length) { toast('The scene is empty.'); return; }
-  if (!window.JSZip) { toast('The zip library did not load, so GLB export is unavailable.'); return; }
+  if (!sink && !window.JSZip) { toast('The zip library did not load, so GLB export is unavailable.'); return; }
   const prevSel = { objects: sel.objects.slice(), mode: sel.mode, comp: new Set(sel.comp) };
   sel.objects = []; const pmode = sel.mode; sel.mode = 'object';
   const prevDisp = { ...display }; display.joints = false; display.lightIcons = false; display.wireOnShaded = false; display.mode = 'textured';
@@ -3972,8 +4006,8 @@ async function exportGLB() {
       finally { nodes.forEach(n => scene.add(n)); }
     } else glb = await new GLTFExporter().parseAsync(list.map(o => o.node), { binary: true, onlyVisible: true });
     window.__pfLastExport = { bytes: glb.byteLength, tracks: clip ? clip.tracks.length : 0 };
-    const zip = new JSZip(); zip.file('scene.glb', glb);
-    offerFile('scene_glb.zip', await zip.generateAsync({ type: 'blob' }), null);
+    if (sink) sink(glb);
+    else { const zip = new JSZip(); zip.file('scene.glb', glb); offerFile('scene_glb.zip', await zip.generateAsync({ type: 'blob' }), null); }
   } catch (e) { console.error(e); toast('GLB export failed: ' + e.message); }
   Object.assign(display, prevDisp);
   sel.objects = prevSel.objects; sel.mode = pmode; sel.comp = prevSel.comp;
@@ -4004,6 +4038,8 @@ function parseOBJ(text) {
    UI: menus, shelf, outliner, attribute editor, HUD
    ============================================================ */
 function setTool(t) {
+  if (tool === 'plugin' && t !== 'plugin') plugToolExit();
+  if (t === 'plugin' && !PLUG.tool) t = 'select';
   if (t === 'draw2d') { const a = active(); if (isDrawing(a)) enterDraw(a); else newDrawingDialog(); return; }
   if (tool === 'draw2d') { tool = t; exitDraw(); }
   if (t === 'sculpt' && tool !== 'sculpt') {
@@ -4042,7 +4078,7 @@ const ACTIONS = {
   'tex.clearNormal': { label: 'Remove Normal Map', fn: () => { const o = curMesh(); if (!o) return; o.mat.normalTexId = null; refreshMaterial(o); renderAttr(); commit('Remove normal map'); } },
   'mesh.retopo': { label: 'Retopologize (Quad Remesh)…', fn: retopoSelected },
   'file.exportObj': { label: 'Export OBJ + textures (.zip)', fn: exportOBJ },
-  'file.exportGlb': { label: 'Export GLB with rig (.zip)', fn: exportGLB },
+  'file.exportGlb': { label: 'Export GLB with rig (.zip)', fn: () => exportGLB() },
   'file.exportStl': { label: 'Export STL (3D print)', fn: () => exportSTL() },
   'file.gltf3mf': { label: 'glTF to 3MF Converter (opens in new tab)', fn: () => openGltf3mf() },
   'file.saveAs': { label: 'Save Scene As…', fn: () => saveSceneAs() },
@@ -4754,7 +4790,7 @@ function updateHUD() {
     puppet: 'Drag a hand, foot, the hips or the head · Alt-drag a trail key to retime · Shift-drag the trail to smooth',
     draw2d: 'Draw on the sheet · B brush · E eraser · K fill · M bone · P pose · [ ] size · Esc finishes'
   };
-  $('#toolhint').textContent = hints[tool];
+  $('#toolhint').textContent = tool === 'plugin' ? (PLUG.tool && PLUG.tool.hint) || '' : hints[tool];
   const st = history.stack[history.index];
   $('#status').innerHTML = `<span>Navigate (Maya): <b>Alt+Left</b> tumble · <b>Alt+Middle</b> track · <b>Alt+Right</b> dolly · <b>Wheel</b> zoom · <b>F</b> frame</span><span>Right-click for the marking menu</span>${st ? `<span>Last: <b>${esc(st.label)}</b></span>` : ''}`;
 }
@@ -4809,6 +4845,7 @@ window.addEventListener('keydown', e => {
   if (k === 'Alt') { altDown = true; tc.enabled = false; }
   if (k === 'x' || k === 'X') { if (!ctrl && !e.altKey && !xHeld) { xHeld = true; applySnap(); } }
   const go = (id) => { e.preventDefault(); runAction(id); };
+  if (tool === 'plugin' && !ctrl && !e.altKey && PLUG.tool.key && PLUG.tool.key(e)) { e.preventDefault(); return; }
   if (tool === 'draw2d' && D2.id) {
     if (ctrl && k.toLowerCase() === 'z') { e.preventDefault(); d2Undo(e.shiftKey); return; }
     if (ctrl && k.toLowerCase() === 'y') { e.preventDefault(); d2Undo(true); return; }
@@ -8519,6 +8556,330 @@ document.addEventListener('pointerover', e => {
 document.addEventListener('pointerdown', () => { sfTip.style.display = 'none'; sfTipEl = null; clearTimeout(sfTipTimer); }, true);
 
 /* ============================================================
+   Plug-ins and linked programs
+   A plug-in is one .js file that calls Polywerx.registerPlugin({ id, name, version, author, description, setup(api) {} }).
+   See plugins/README.md for the full list of what "api" can do.
+   ============================================================ */
+const PLUG_BUILTIN = [{ id: 'hair', file: 'plugins/hair.js', name: 'Hair', description: 'Grow, comb and simulate hair and fur on any mesh.' }];
+const plugOff = new Set((() => { try { return JSON.parse(localStorage_get('polywerx.plugOff')) || []; } catch (e) { return []; } })());
+const plugSaveOff = () => localStorage_set('polywerx.plugOff', JSON.stringify([...plugOff]));
+const PLUG_MENU = [];
+MENUS.splice(MENUS.length - 1, 0, ['Plug-ins', PLUG_MENU]);
+let linkedApps = (() => { try { const a = JSON.parse(localStorage_get('polywerx.apps')); if (Array.isArray(a)) return a.filter(x => x && x.name && x.url); } catch (e) { } return []; })();
+const plugInClaude = () => !!(window.claude && window.claude.use);
+const PLUG_FIELD = 'width:100%;padding:6px;background:#1f2125;border:1px solid #111;color:var(--text);border-radius:4px;margin:3px 0 9px';
+
+Object.assign(ICONS, {
+  'a_plug.manage': '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v4a6 6 0 01-12 0z"/><path d="M12 18v3"/>',
+  'a_app.add': '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 8h18"/><path d="M12 10.5v6M9 13.5h6"/>'
+});
+Object.assign(ACTIONS, {
+  'plug.manage': { label: 'Plug-in Manager…', fn: () => plugManager() },
+  'plug.addFile': { label: 'Add Plug-in from File (.js)…', fn: () => $('#filePlug').click() },
+  'plug.addUrl': { label: 'Add Plug-in from Web Address…', fn: () => plugUrlDialog() },
+  'app.add': { label: 'Link Another Program…', fn: () => appDialog() }
+});
+const filePlug = document.createElement('input'); filePlug.type = 'file'; filePlug.id = 'filePlug'; filePlug.accept = '.js,text/javascript'; filePlug.hidden = true; document.body.appendChild(filePlug);
+filePlug.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) plugInstallFile(f); });
+
+function plugRefreshMenus() {
+  const acts = [...PLUG.list.values()].filter(p => p.on && p.actions.length);
+  PLUG_MENU.length = 0;
+  PLUG_MENU.push('plug.manage', 'plug.addFile', 'plug.addUrl');
+  for (const p of acts) PLUG_MENU.push('-', '#' + p.name, ...p.actions);
+  for (const k of Object.keys(ACTIONS)) if (/^app\.\d+$/.test(k)) delete ACTIONS[k];
+  PLUG_MENU.push('-', '#Linked programs');
+  linkedApps.forEach((a, i) => { ACTIONS['app.' + i] = { label: a.name, fn: () => openApp(a) }; PLUG_MENU.push('app.' + i); });
+  PLUG_MENU.push('app.add');
+  renderShelf();
+}
+/* the Plug-ins shelf: made once, and each plug-in puts its button there once, so anything you remove stays removed */
+function plugShelf(ids) {
+  let done; try { done = new Set(JSON.parse(localStorage_get('polywerx.plugShelf')) || []); } catch (e) { done = new Set(); }
+  const fresh = ids.filter(id => !done.has(id)); if (!fresh.length) return;
+  let s = shelves.find(x => x.name === 'Plug-ins'); if (!s) shelves.push(s = { name: 'Plug-ins', items: [] });
+  for (const id of fresh) { if (!s.items.includes(id)) s.items.push(id); done.add(id); }
+  saveShelves(); localStorage_set('polywerx.plugShelf', JSON.stringify([...done]));
+}
+
+/* ---------- where added plug-ins are kept (this browser only) ---------- */
+const plugDB = {
+  mem: new Map(), _db: null,
+  open() { return this._db || (this._db = new Promise((res, rej) => { try { const q = indexedDB.open('polywerx-plugins', 1); q.onupgradeneeded = () => q.result.createObjectStore('p', { keyPath: 'key' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); } catch (e) { rej(e); } })); },
+  async run(mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('p', mode), q = fn(t.objectStore('p')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }); },
+  async all() { try { return await this.run('readonly', s => s.getAll()); } catch (e) { return [...this.mem.values()]; } },
+  async put(r) { this.mem.set(r.key, r); try { await this.run('readwrite', s => s.put(r)); return true; } catch (e) { return false; } },
+  async del(k) { this.mem.delete(k); try { await this.run('readwrite', s => s.delete(k)); } catch (e) { } }
+};
+
+/* ---------- what a plug-in is given ---------- */
+function plugMakeApi(p) {
+  const guard = (fn, what) => (...a) => { try { const r = fn(...a); if (r && r.catch) r.catch(e => plugFail(p, e, what)); return r; } catch (e) { plugFail(p, e, what); } };
+  const api = {
+    apiVersion: 1, THREE, scene, camera, canvas, viewport: vp,
+    toast, commit, modal: showModal, closeModal: hideModal, escape: esc,
+    objects: () => objects.slice(),
+    get: byId,
+    selection: () => (sel.mode === 'object' ? sel.objects.map(byId) : [target()]).filter(Boolean),
+    select: ids => { if (sel.mode !== 'object') setMode('object'); sel.objects = [].concat(ids || []).filter(byId); onSelChanged(); },
+    isShown,
+    /* settings kept with an object: saved in the scene file and covered by undo (call commit after a change) */
+    data: o => (o.ext && o.ext[p.id]) || null,
+    setData: (o, v) => { o.ext = o.ext || {}; if (v == null) delete o.ext[p.id]; else o.ext[p.id] = v; },
+    storage: { get: k => { try { return JSON.parse(localStorage_get(`polywerx.plug.${p.id}.${k}`)); } catch (e) { return null; } }, set: (k, v) => localStorage_set(`polywerx.plug.${p.id}.${k}`, JSON.stringify(v)) },
+    /* verts [[x,y,z]], faces [[a,b,c,(d…)]], optional uvs per face, colors [[r,g,b]] per vertex, like = a mesh whose place, parent and skeleton it shares */
+    addMesh(d) {
+      const pm = new PolyMesh(d.verts.map(v => [v[0], v[1], v[2]]), d.faces.map((f, i) => ({ v: Array.from(f), uv: d.uvs ? d.uvs[i] : Array.from(f, () => [0, 0]) })));
+      const like = d.like, rec = { name: uniqueName((d.name || 'mesh').replace(/[^\w]/g, '_')), pm, mat: { color: d.color || (d.colors ? '#ffffff' : '#a7acb3'), roughness: d.roughness ?? 0.6, doubleSided: !!d.doubleSided }, smoothAngle: d.smoothAngle ?? 60 };
+      if (d.colors) rec.vcol = d.colors.flat().map(x => Math.round(x * 1e4) / 1e4);
+      if (like && like.skin && d.skinIndex) rec.skin = { ...JSON.parse(JSON.stringify({ ...like.skin, idx: null, wts: null })), idx: Array.from(d.skinIndex), wts: Array.from(d.skinWeight) };
+      if (like) rec.parentId = like.parentId;
+      const o = makeMeshObject(rec);
+      ((like && like.node.parent) || scene).add(o.node);
+      if (like) { o.node.position.copy(like.node.position); o.node.quaternion.copy(like.node.quaternion); o.node.scale.copy(like.node.scale); }
+      if (!d.uvs) { projectUV(o, 'box'); refreshGeometry(o); }
+      o.node.updateMatrixWorld(true); if (o.skin) bindNode(o);
+      return o;
+    },
+    updateMesh(o, d) { if (d.verts) o.pm.verts = d.verts.map(v => Array.from(v)); if (d.faces) o.pm.faces = d.faces.map(f => ({ v: Array.from(f), uv: Array.from(f, () => [0, 0]) })); o.prim = null; o._topo = null; refreshGeometry(o); updateOverlays(); },
+    removeObject(o) { sel.objects = [o.id]; onSelChanged(); cmd.delete(); },
+    importFile: f => readImportFile(f),
+    saveFile: (name, data) => offerFile(name, data, typeof data === 'string' ? data : null),
+    exportGLB: () => new Promise((res, rej) => { let ok = false; exportGLB(g => { ok = true; res(g); }).then(() => { if (!ok) rej(new Error('Nothing was exported.')); }, rej); }),
+    loadScript: url => new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + url)); document.head.appendChild(s); }),
+    ray: e => { setRay(e); return raycaster; },
+    pick: (e, o) => { setRay(e); return raycaster.intersectObject(o.node, false)[0] || null; },
+    /* events: frame (dt, seconds), select, commit, beforeCommit, load (scene opened, undo or redo) */
+    on(ev, fn) { if (!PLUG.hooks[ev]) throw new Error('Unknown event: ' + ev); const h = { p, fn }; PLUG.hooks[ev].push(h); p.cleanup.push(() => { const i = PLUG.hooks[ev].indexOf(h); if (i >= 0) PLUG.hooks[ev].splice(i, 1); }); },
+    addAction(a) {
+      const id = `plug.${p.id}.${a.id}`;
+      ACTIONS[id] = { label: a.label, key: a.key, check: a.check, fn: guard(a.run, a.label) };
+      if (a.icon) ICONS['a_' + id] = a.icon;
+      p.actions.push(id); if (a.shelf !== false) p.shelf.push(id);
+      p.cleanup.push(() => { delete ACTIONS[id]; });
+      return id;
+    },
+    addImporter(d) { const x = { p, ext: [].concat(d.ext).map(s => s.toLowerCase().replace(/^\.?/, '.')), read: d.read }; PLUG.importers.push(x); $('#fileObj').accept += ',' + x.ext.join(','); p.cleanup.push(() => { PLUG.importers.splice(PLUG.importers.indexOf(x), 1); }); },
+    addPanel(d) { const P = plugPanel(d.title || p.name, d.width, d.onClose && guard(d.onClose)); p.cleanup.push(() => P.root.remove()); if (d.render) guard(d.render)(P.el); return P; },
+    /* a viewport tool. down(e) returns true to take the drag, or false to let the camera turn */
+    useTool(t) { if (sel.mode !== 'object') setMode('object'); if (tool === 'plugin') plugToolExit(); PLUG.tool = { p, ...t }; if (tool !== 'plugin') setTool('plugin'); else { updateHUD(); renderShelf(); } },
+    stopTool() { if (tool === 'plugin' && PLUG.tool && PLUG.tool.p === p) setTool('select'); },
+    app: { sel, display, anim, cam, get tool() { return tool; }, setTool, setMode, runAction, setFrame, evalTrack, timelineShown }
+  };
+  return api;
+}
+function plugFail(p, e, what) { console.error(`[plug-in ${p.name}]`, e); p.error = e.message || String(e); toast(`${p.name}${what ? ' (' + what + ')' : ''} had a problem: ${p.error}`); }
+function plugToolExit() { const t = PLUG.tool; PLUG.tool = null; if (t && t.exit) try { t.exit(); } catch (e) { plugFail(t.p, e); } canvas.style.cursor = ''; }
+function plugPanel(title, width = 310, onClose) {
+  const root = document.createElement('div'); root.className = 'plugPanel'; root.style.width = `min(${width}px, calc(100% - 16px))`;
+  root.innerHTML = `<div class="sp-head"><span>${esc(title)}</span><button title="Close">×</button></div><div class="pp-body"></div>`;
+  vp.appendChild(root);
+  const P = { root, el: root.lastChild, get isOpen() { return root.style.display === 'flex'; }, open() { document.querySelectorAll('.plugPanel').forEach(x => { x.style.zIndex = 8; }); root.style.zIndex = 9; root.style.display = 'flex'; renderShelf(); }, close() { if (!P.isOpen) return; root.style.display = 'none'; if (onClose) onClose(); renderShelf(); } };
+  root.querySelector('button').onclick = () => P.close();
+  const head = root.firstChild; let d = null;
+  head.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; d = { x: e.clientX - root.offsetLeft, y: e.clientY - root.offsetTop }; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointermove', e => { if (!d) return; root.style.right = 'auto'; root.style.left = Math.max(0, Math.min(vp.clientWidth - 80, e.clientX - d.x)) + 'px'; root.style.top = Math.max(0, Math.min(vp.clientHeight - 40, e.clientY - d.y)) + 'px'; });
+  head.addEventListener('pointerup', () => { d = null; });
+  return P;
+}
+
+/* ---------- loading ---------- */
+let plugPending = null;
+window.Polywerx = {
+  apiVersion: 1,
+  registerPlugin(def) {
+    const src = plugPending;
+    if (!src) throw new Error('registerPlugin has to be called while the plug-in file is loading.');
+    if (!def || !def.name || typeof def.setup !== 'function') throw new Error('A plug-in needs a name and a setup function.');
+    const id = String(def.id || def.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const old = PLUG.list.get(id);
+    if (old && old.key !== src.key) { if (old.on || old.builtin) throw new Error(`There is already a plug-in called "${old.name}".`); }
+    if (old && old.on) plugStop(old);
+    const p = { id, key: src.key, name: def.name, version: def.version || '', author: def.author || '', description: def.description || '', url: src.url || '', builtin: !!src.builtin, on: true, actions: [], shelf: [], cleanup: [], error: '' };
+    PLUG.list.set(id, p); src.got = p;
+    try { p.api = plugMakeApi(p); const c = def.setup(p.api); if (typeof c === 'function') p.cleanup.push(c); }
+    catch (e) { plugFail(p, e); plugStop(p); }
+  }
+};
+function plugStop(p) {
+  if (tool === 'plugin' && PLUG.tool && PLUG.tool.p === p) setTool('select');
+  p.on = false;
+  for (const c of p.cleanup.splice(0).reverse()) try { c(); } catch (e) { console.error(e); }
+  p.actions = []; p.shelf = [];
+}
+function plugRunCode(rec) {   // runs a plug-in's text; the wrapper keeps its names to itself
+  let err = null; const onErr = e => { err = e.error || new Error(e.message); e.preventDefault(); };
+  plugPending = rec; rec.got = null;
+  window.addEventListener('error', onErr);
+  localStorage_set('polywerx.plugLoading', rec.key);
+  const s = document.createElement('script');
+  s.textContent = `(function(){"use strict";${rec.code}\n})();\n//# sourceURL=polywerx-plugin-${encodeURIComponent(rec.key)}`;
+  document.head.appendChild(s); s.remove();
+  window.removeEventListener('error', onErr);
+  localStorage_set('polywerx.plugLoading', '');
+  plugPending = null;
+  if (!rec.got && !err) err = new Error('it never called Polywerx.registerPlugin');
+  if (err) throw err;
+  return rec.got;
+}
+function plugLoadBuiltin(b) {
+  return new Promise(res => {
+    const src = { key: 'builtin:' + b.id, builtin: true, got: null };
+    const s = document.createElement('script'); s.src = b.file;
+    const fin = msg => { plugPending = null; if (!src.got) PLUG.list.set(b.id, { ...b, key: src.key, builtin: true, on: false, actions: [], shelf: [], cleanup: [], error: msg || 'It did not start.' }); res(); };
+    s.onload = () => fin(); s.onerror = () => fin('The file could not be loaded.');
+    plugPending = src; document.head.appendChild(s);
+  });
+}
+async function plugStart() {
+  for (const b of PLUG_BUILTIN) {
+    if (plugOff.has(b.id)) PLUG.list.set(b.id, { ...b, key: 'builtin:' + b.id, builtin: true, on: false, actions: [], shelf: [], cleanup: [], error: '' });
+    else await plugLoadBuiltin(b);
+  }
+  // #safe in the address starts without added plug-ins; one that froze the page last time is left off
+  const safe = location.hash === '#safe', stuck = localStorage_get('polywerx.plugLoading'); localStorage_set('polywerx.plugLoading', '');
+  for (const rec of await plugDB.all()) {
+    plugDB.mem.set(rec.key, rec);
+    const parked = why => PLUG.list.set(rec.id, { id: rec.id, key: rec.key, name: rec.name, version: rec.version, author: rec.author, description: rec.description, url: rec.url, on: false, actions: [], shelf: [], cleanup: [], error: why });
+    if (safe || rec.off) { parked(''); continue; }
+    if (stuck === rec.key) { rec.off = true; plugDB.put(rec); parked('It stopped Polywerx from starting last time, so it was turned off.'); continue; }
+    try { plugRunCode(rec); } catch (e) { console.error(e); parked(e.message); }
+  }
+  plugShelf(['plug.manage', 'app.add', ...[...PLUG.list.values()].flatMap(p => p.shelf)]);
+  plugRefreshMenus();
+  PLUG.emit('load');
+}
+async function plugInstall(rec) {
+  let p;
+  try { p = plugRunCode(rec); } catch (e) { console.error(e); showModal('That plug-in did not load', `<p>Polywerx could not start <b>${esc(rec.file || rec.key)}</b>.</p><p style="color:var(--muted)">${esc(e.message)}</p>`); return; }
+  if (p.error) { const m = p.error; PLUG.list.delete(p.id); showModal('That plug-in did not load', `<p><b>${esc(p.name)}</b> stopped while starting up.</p><p style="color:var(--muted)">${esc(m)}</p>`); plugRefreshMenus(); return; }
+  const kept = await plugDB.put({ key: rec.key, code: rec.code, url: rec.url || '', file: rec.file || '', id: p.id, name: p.name, version: p.version, author: p.author, description: p.description, off: false });
+  plugShelf(p.shelf); plugRefreshMenus(); PLUG.emit('load');
+  toast(`${p.name} is ready. Find it in the Plug-ins menu and shelf.${kept ? '' : ' This browser would not store it, so it lasts until you close the page.'}`);
+}
+function plugConfirm(rec) {
+  showModal('Add this plug-in?', `<p><b>${esc(rec.file)}</b></p><p>A plug-in is a small program that runs inside Polywerx. It can see and change your scenes, so only add ones from people you trust.</p>`,
+    [{ label: 'Cancel' }, { label: 'Add plug-in', primary: true, fn: () => { setTimeout(() => plugInstall(rec), 0); } }]);
+}
+async function plugInstallFile(f) { const code = await f.text(); plugConfirm({ key: 'file:' + f.name, file: f.name, code }); }
+const plugFixUrl = u => u.trim().replace(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/, 'https://raw.githubusercontent.com/$1/$2/$3');
+async function plugFetch(url) {
+  const u = new URL(plugFixUrl(url)); if (u.protocol !== 'https:') throw new Error('The address has to start with https://');
+  const r = await fetch(u.href, { cache: 'no-cache' }); if (!r.ok) throw new Error('The site answered ' + r.status + '.');
+  const code = await r.text(); if (/^\s*</.test(code)) throw new Error('That address is a web page, not a .js file.');
+  return { key: 'url:' + u.href, url: u.href, file: u.pathname.split('/').pop() || 'plug-in', code };
+}
+function plugUrlDialog() {
+  showModal('Add a plug-in from the web', `<p>Paste the address of a plug-in's <b>.js</b> file. GitHub file pages work too.</p><input id="plugUrl" type="text" placeholder="https://" style="${PLUG_FIELD}">${plugInClaude() ? '<p style="color:var(--muted)">This copy of Polywerx runs inside Claude, which blocks other sites. Use the GitHub version for this, or add the plug-in as a file.</p>' : ''}`,
+    [{ label: 'Cancel' }, { label: 'Next', primary: true, fn: async () => { try { const rec = await plugFetch($('#plugUrl').value); setTimeout(() => plugConfirm(rec), 0); } catch (e) { toast('Could not get that plug-in. ' + e.message); return false; } } }]);
+  setTimeout(() => { const i = $('#plugUrl'); if (i) i.focus(); }, 30);
+}
+async function plugToggle(p, on) {
+  if (p.builtin) {
+    if (on) { plugOff.delete(p.id); await plugLoadBuiltin(PLUG_BUILTIN.find(b => b.id === p.id)); } else { plugOff.add(p.id); plugStop(p); }
+    plugSaveOff();
+  } else {
+    const rec = plugDB.mem.get(p.key); if (!rec) return;
+    if (on) { try { plugRunCode(rec); } catch (e) { p.error = e.message; toast('It could not start: ' + e.message); } } else plugStop(p);
+    rec.off = !on; await plugDB.put(rec);
+  }
+  plugRefreshMenus(); if (on) PLUG.emit('load');
+}
+function plugManager() {
+  const ps = [...PLUG.list.values()];
+  const li = p => `<div class="pm-it"><label title="Turn on or off"><input type="checkbox" data-pmon="${esc(p.id)}" ${p.on ? 'checked' : ''}></label><div class="pm-tx"><b>${esc(p.name)}</b> <span>${esc([p.version && 'v' + p.version, p.builtin ? 'comes with Polywerx' : p.author && 'by ' + p.author].filter(Boolean).join(' · '))}</span><div>${esc(p.description)}</div>${p.error ? `<div class="pm-err">${esc(p.error)}</div>` : ''}</div>${p.url ? `<button class="btn sm" data-pmup="${esc(p.id)}">Update</button>` : ''}${p.builtin ? '' : `<button class="btn sm" data-pmdel="${esc(p.id)}">Remove</button>`}</div>`;
+  const ap = (a, i) => `<div class="pm-it"><div class="pm-tx"><b>${esc(a.name)}</b><div>${esc(a.url)}</div></div><button class="btn sm" data-pmapp="${i}">Open</button><button class="btn sm" data-pmad="${i}">Remove</button></div>`;
+  showModal('Plug-in Manager', `<div id="pmBody"><h4>Plug-ins</h4>${ps.map(li).join('') || '<p>None yet.</p>'}
+<div class="btns" style="padding:8px 0"><button class="btn primary" data-pm="file">Add from file…</button><button class="btn" data-pm="url">Add from web address…</button><button class="btn" data-pm="tpl">Get a starter plug-in</button></div>
+<h4>Linked programs</h4>${linkedApps.map(ap).join('') || '<p style="color:var(--muted)">Web apps you link show up here and in the Plug-ins menu.</p>'}
+<div class="btns" style="padding:8px 0"><button class="btn" data-pm="app">Link another program…</button></div></div>`);
+  $('#pmBody').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.pm === 'file') $('#filePlug').click(); else if (d.pm === 'url') plugUrlDialog(); else if (d.pm === 'app') appDialog();
+    else if (d.pm === 'tpl') offerFile('my-plugin.js', PLUG_TEMPLATE, PLUG_TEMPLATE);
+    else if (d.pmapp) { hideModal(); openApp(linkedApps[+d.pmapp]); }
+    else if (d.pmad) { linkedApps.splice(+d.pmad, 1); saveApps(); plugManager(); }
+    else if (d.pmdel) { const p = PLUG.list.get(d.pmdel); if (p.on) plugStop(p); PLUG.list.delete(p.id); await plugDB.del(p.key); plugRefreshMenus(); plugManager(); }
+    else if (d.pmup) { const p = PLUG.list.get(d.pmup); try { const rec = await plugFetch(p.url); if (rec.code === (plugDB.mem.get(p.key) || {}).code) toast(p.name + ' is already up to date.'); else { rec.key = p.key; plugConfirm(rec); } } catch (err) { toast('Could not update: ' + err.message); } }
+  };
+  $('#pmBody').onchange = async e => { const id = e.target.dataset.pmon; if (id) { await plugToggle(PLUG.list.get(id), e.target.checked); plugManager(); } };
+}
+const PLUG_TEMPLATE = `// A starter Polywerx plug-in. Change it, then add it with Plug-ins > Add Plug-in from File.
+Polywerx.registerPlugin({
+  id: 'my-plugin',
+  name: 'My Plug-in',
+  version: '1.0',
+  author: 'You',
+  description: 'Adds a spiral staircase.',
+  setup(api) {
+    let steps = 16;
+
+    function build() {
+      const verts = [], faces = [];
+      for (let i = 0; i < steps; i++) {
+        const a = i * 0.35, b = a + 0.35, y = i * 0.2, n = verts.length;
+        for (const h of [y, y + 0.15]) for (const [r, t] of [[0.3, a], [2, a], [2, b], [0.3, b]]) verts.push([Math.cos(t) * r, h, Math.sin(t) * r]);
+        faces.push([n, n + 1, n + 2, n + 3], [n + 7, n + 6, n + 5, n + 4]);
+        for (let k = 0; k < 4; k++) { const j = (k + 1) % 4; faces.push([n + k, n + k + 4, n + j + 4, n + j]); }
+      }
+      const o = api.addMesh({ name: 'stairs', verts, faces, color: '#b08a5a' });
+      api.select(o.id);
+      api.commit('Spiral stairs');
+    }
+
+    const panel = api.addPanel({
+      title: 'Spiral stairs',
+      render(el) {
+        el.innerHTML = '<div class="row"><label>Steps</label><input type="range" min="4" max="40" value="16"></div><div class="btns"><button class="btn primary">Build</button></div>';
+        el.querySelector('input').oninput = e => { steps = +e.target.value; };
+        el.querySelector('button').onclick = build;
+      }
+    });
+    api.addAction({ id: 'open', label: 'Spiral Stairs', run: () => panel.open() });
+  }
+});
+`;
+
+/* ---------- linked programs: other web apps, opened beside your scene or in a new tab ---------- */
+function saveApps() { localStorage_set('polywerx.apps', JSON.stringify(linkedApps)); plugRefreshMenus(); }
+function appDialog() {
+  showModal('Link another program', `<p>Add any program that runs in a web browser. It gets its own entry in the Plug-ins menu.</p>
+<label>Name<input id="appName" type="text" placeholder="My sculpting app" style="${PLUG_FIELD}"></label><label>Web address<input id="appUrl" type="text" placeholder="https://" style="${PLUG_FIELD}"></label>
+<label><input id="appIn" type="checkbox" ${plugInClaude() ? 'disabled' : 'checked'}> Open it in a window inside Polywerx</label>
+<p style="color:var(--muted)">Some sites refuse to open inside another page. If the window stays blank, use its New tab button. Desktop programs such as Maya, Blender or Nomad trade files instead: File › Export GLB, OBJ or STL, and File › Import.</p>`,
+    [{ label: 'Cancel' }, { label: 'Link it', primary: true, fn: () => {
+      let u; try { let t = $('#appUrl').value.trim(); if (!/^https?:/i.test(t)) t = 'https://' + t; u = new URL(t); if (!/^https?:$/.test(u.protocol) || !/\./.test(u.hostname + (u.hostname === 'localhost' ? '.' : ''))) throw 0; } catch (e) { toast('That does not look like a web address.'); return false; }
+      linkedApps.push({ name: $('#appName').value.trim() || u.hostname, url: u.href, inside: $('#appIn').checked }); saveApps(); toast('Linked. Open it from the Plug-ins menu.');
+    } }]);
+  setTimeout(() => { const i = $('#appName'); if (i) i.focus(); }, 30);
+}
+const appWins = new Map();
+function openApp(a) {
+  if (plugInClaude()) { showModal(esc(a.name), `<p><a href="${esc(a.url)}" target="_blank" rel="noopener" style="color:var(--accent)">Open ${esc(a.name)}</a> in a new tab.</p>`); return; }
+  if (!a.inside) { window.open(a.url, '_blank', 'noopener'); return; }
+  let w = appWins.get(a.url);
+  if (!w) {
+    w = plugPanel(a.name, 720, () => { appWins.delete(a.url); w.root.remove(); }); w.root.classList.add('appWin');
+    w.el.innerHTML = `<div class="btns"><button class="btn sm" data-aw="send" title="Works with programs that support the Polywerx link">Send my scene</button><button class="btn sm" data-aw="tab">New tab</button></div>`;
+    const f = document.createElement('iframe'); f.allow = 'fullscreen; clipboard-write'; f.src = a.url; w.el.appendChild(f); w.frame = f; w.app = a;
+    w.el.querySelector('[data-aw="tab"]').onclick = () => window.open(a.url, '_blank', 'noopener');
+    w.el.querySelector('[data-aw="send"]').onclick = async () => {
+      if (!w.ready) { toast(`${a.name} has not said it can receive models. Export a file and open it there instead.`); return; }
+      try { await exportGLB(glb => f.contentWindow.postMessage({ type: 'polywerx:model', format: 'glb', name: 'scene.glb', data: glb }, new URL(a.url).origin, [glb])); toast('Sent to ' + a.name + '.'); } catch (e) { toast('Could not send: ' + e.message); }
+    };
+    appWins.set(a.url, w);
+  }
+  w.open();
+}
+// a linked program says hello with {type:'polywerx:ready'} and hands back a model with {type:'polywerx:import', name:'thing.glb', data: ArrayBuffer or text}
+window.addEventListener('message', e => {
+  const d = e.data; if (!d || typeof d.type !== 'string' || !d.type.startsWith('polywerx:')) return;
+  const w = [...appWins.values()].find(x => x.frame.contentWindow === e.source && new URL(x.app.url).origin === e.origin); if (!w) return;
+  if (d.type === 'polywerx:ready') w.ready = true;
+  if (d.type === 'polywerx:import' && typeof d.name === 'string' && (typeof d.data === 'string' || d.data instanceof ArrayBuffer)) confirmModal(`${w.app.name} wants to add "${d.name}" to your scene.`, () => readImportFile(new File([d.data], d.name)));
+});
+
+/* ============================================================
    Render loop
    ============================================================ */
 function render() {
@@ -8530,6 +8891,7 @@ function render() {
   pupUpdateTrails(); pupHandles();
   if (drag && drag.obj) updateTransformFields();
   tourOverlay();
+  { const now = performance.now(), dt = Math.min(0.1, (now - (PLUG.last || now)) / 1000); PLUG.last = now; if (PLUG.hooks.frame.length) PLUG.emit('frame', dt, now / 1000); }
   renderer.setViewport(0, 0, canvas.clientWidth, canvas.clientHeight);
   renderer.setScissorTest(false);
   renderer.clear();
@@ -8964,10 +9326,11 @@ startFresh();
 anim.loopMode = localStorage_get('pf.loopMode') || (localStorage_get('pf.loop') === '0' ? 'once' : 'loop'); anim.loop = anim.loopMode !== 'once';
 showTimeline(localStorage_get('pf.tlMin') !== '1');
 render();
+plugStart();
 let tourSeen = false;
 try { tourSeen = !!localStorage.getItem('polyform3d.tourSeen'); } catch (e) { tourSeen = false; }
 if (!saved && !tourSeen) setTimeout(startTour, 400);
-window.__polyform = { importSoup: (P, name) => importDense(name, weldSoup(P)), tc, active, pivot, tour, STEPS, startTour, goStep, objects, sel, cmd, setMode, setTool, display, serialize, deserialize, undo, redo, createPrimitive, createLight, createJointAt, bindSkin, PRIMS, buildTopo, catmullClark, faceNormal, faceCenter, V, THREE, scene, camera, cam, updateCamera, onSelChanged, onCompChanged, setView, frameSelection, exportOBJText, parseOBJ, history, getTopo, runAction, renderAttr, camera, cam, active, sculpt, anim, setFrame, keyShapes, hideFaces, shapeFromRegion, lipSyncSet, addLayer, setLayerWeight, toggleLayer, bakeLayer, deleteLayer, endShapeEdit, beginShapeEdit, buildMorphClip, evalTrack, setKey, boxSelect, pointInPoly, get shapeEdit() { return shapeEdit; }, get tool() { return tool; }, texStore, addTexture, showTimeline, renderShapePanel, get shapePanelOpen() { return shapePanelOpen; }, set shapePanelOpen(v) { shapePanelOpen = v; }, matchDrawings, get sampleApi() { return sampleApi; }, set sampleApi(v) { sampleApi = v; }, SF, runSimplify, setPM, symmetrize, setMode, onCompChanged, PUP, pupFor, pupSolve, pupCheck, pupLock, pupRigFrom, addFacePoints, rigFace, unrigFace, removeFaceRig, facePointsOf, fp, lightAngles, placeLightAround, aimPointOf, subjectRadius, get lightPanelOpen() { return lightPanelOpen; }, D2, createDrawing, d2Obj, d2Bind, d2Joints, d2Layers, setD2Tool, d2Composite, d2Undo, keyJoints, applyFrame };
+window.__polyform = { importSoup: (P, name) => importDense(name, weldSoup(P)), tc, active, pivot, tour, STEPS, startTour, goStep, objects, sel, cmd, setMode, setTool, display, serialize, deserialize, undo, redo, createPrimitive, createLight, createJointAt, bindSkin, PRIMS, buildTopo, catmullClark, faceNormal, faceCenter, V, THREE, scene, camera, cam, updateCamera, onSelChanged, onCompChanged, setView, frameSelection, exportOBJText, parseOBJ, history, getTopo, runAction, renderAttr, camera, cam, active, sculpt, anim, setFrame, keyShapes, hideFaces, shapeFromRegion, lipSyncSet, addLayer, setLayerWeight, toggleLayer, bakeLayer, deleteLayer, endShapeEdit, beginShapeEdit, buildMorphClip, evalTrack, setKey, boxSelect, pointInPoly, get shapeEdit() { return shapeEdit; }, get tool() { return tool; }, texStore, addTexture, showTimeline, renderShapePanel, get shapePanelOpen() { return shapePanelOpen; }, set shapePanelOpen(v) { shapePanelOpen = v; }, matchDrawings, get sampleApi() { return sampleApi; }, set sampleApi(v) { sampleApi = v; }, SF, runSimplify, setPM, symmetrize, setMode, onCompChanged, PUP, pupFor, pupSolve, pupCheck, pupLock, pupRigFrom, addFacePoints, rigFace, unrigFace, removeFaceRig, facePointsOf, fp, lightAngles, placeLightAround, aimPointOf, subjectRadius, get lightPanelOpen() { return lightPanelOpen; }, D2, createDrawing, d2Obj, d2Bind, d2Joints, d2Layers, setD2Tool, d2Composite, d2Undo, keyJoints, applyFrame, PLUG, plugRunCode, plugInstall, plugToggle, plugManager };
 </script>
 </body>
 </html>
