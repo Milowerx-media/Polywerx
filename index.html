@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Polywerx</title>
 <meta name="claude:search" content="A 3D modeling, sculpting, rigging and animation studio that runs in the browser, laid out like Maya with shelves, an outliner and a timeline. Includes a hair and fur tool with physics, 2D drawing, lights, STL, OBJ and GLB import and export, and support for plug-ins.">
 <meta name="theme-color" content="#232529">
@@ -350,6 +350,100 @@ body.sf #sfExit:hover{background:#f0a050}
 .ms-grp>button{width:100%;text-align:left;background:none;border:0;color:var(--text);padding:7px 8px;font-size:13px;cursor:pointer;border-radius:5px}
 .ms-grp>button:hover{background:#3a3d44}.ms-grp.open>button{background:#34363c}
 .ms-items{display:none;padding:2px 0 6px 6px}.ms-grp.open .ms-items{display:block}
+/* ---------- Phone layout: body.phone is switched on by the screen size (see "Phone layout" in the script) ---------- */
+#phTop,#phNav{display:none}
+#tlCanvas,#tlRange{touch-action:none}
+body.phone{--nav:54px;font-size:14px}
+.phone #app{grid-template-rows:48px minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr)}
+.phone #menubar,.phone #status,.phone #menuFab,.phone #tlTab,.phone #tip,.phone #hud,.phone #toolhint,.phone #viewname,.phone .vc-btns,.phone .vc-chips{display:none !important}
+.phone #phTop{display:flex;order:0;align-items:center;gap:2px;padding:0 6px;background:#232529;border-bottom:1px solid var(--line);min-width:0}
+.phone main{order:1}.phone #shelf{order:2;border-bottom:0;border-top:1px solid var(--line)}
+.phone #phNav{display:flex;order:3;background:#232529;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#phTop button,#phNav button{background:none;border:0;color:var(--text);cursor:pointer;font:inherit;display:flex;align-items:center;justify-content:center;border-radius:8px;padding:0}
+#phTop button{width:44px;height:42px;flex:none}#phTop button.on,#phNav button.on{background:var(--sel);color:#fff}
+#phTop svg,#phNav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#phName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;padding:0 4px}
+#phNav button{flex:1;min-width:0;height:var(--nav);flex-direction:column;gap:2px;font-size:11.5px;margin:0 2px;color:#c3c8d0}
+.phone main,.phone main.no-ol,.phone main.no-attr,.phone main.no-ol.no-attr{display:flex;flex-direction:column}
+.phone #viewport{flex:1;order:0}
+.phone #outliner,.phone #attr{display:none;order:1;flex:none;height:46%;border:0;border-top:1px solid #111;overscroll-behavior:contain}
+.phone.ph-ol #outliner,.phone.ph-attr #attr{display:block}
+.phone.ph-ol #shelf,.phone.ph-attr #shelf,.phone.ph-pan #shelf{display:none}
+.phone #shelfTabs,.phone #shelfBtns{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+.phone #shelfBtns::-webkit-scrollbar{display:none}
+.phone #shelfTabs{padding:4px 6px 0}.phone .stab{font-size:13px;padding:7px 13px}
+.phone #shelfBtns{padding:5px 6px}.phone .sb.ico{height:54px;min-width:56px;font-size:11px}
+.phone .btn,.phone .btn.sm{height:38px;min-width:40px;padding:0 12px;justify-content:center}
+.phone .btns{gap:7px}
+.phone .ol-item{padding:9px 10px}.phone .ol-vis{font-size:18px;padding:4px 10px;margin:-4px 0}
+.phone .row{grid-template-columns:104px 1fr;padding:5px 12px;min-height:38px}
+.phone .sec h4{padding:9px 12px;font-size:11.5px}
+.phone .note{font-size:12.5px;padding:4px 12px 8px}
+.phone .rng{grid-template-columns:1fr 66px}
+.phone input[type=number],.phone input[type=text],.phone input[type=search],.phone select,.phone textarea{font-size:16px !important;min-height:36px}
+.phone input[type=range]{height:34px}.phone input[type=checkbox]{width:22px;height:22px}.phone input[type=color]{height:36px}
+.phone .ph{padding:9px 12px}
+.phone .mi{padding:11px 12px 11px 6px;white-space:normal}.phone .mi .k{display:none}.phone .mh{font-size:11px;padding-top:9px}
+.phone #ctx{min-width:220px;max-height:calc(100% - 8px);overflow:auto}
+.phone #menuSheet{position:fixed;left:6px;right:6px;top:calc(52px + env(safe-area-inset-top));bottom:auto !important;width:auto;max-width:460px;max-height:calc(100dvh - 72px) !important;z-index:90}
+.phone .ms-grp>button{padding:12px 10px;font-size:15px}.phone #msX,.phone #modalX{font-size:26px;padding:2px 12px}
+.phone #viewCube{right:2px;top:6px;transform:scale(.9);transform-origin:top right}
+.phone #toast{max-width:92%;width:max-content;font-size:13px;z-index:12}
+.phone #modal{width:calc(100vw - 16px);max-height:calc(100dvh - 24px)}.phone #modalFoot{flex-wrap:wrap}
+.phone #modalBody table{font-size:12.5px}
+.phone #banner{left:8px;right:8px;transform:none;bottom:10px !important;flex-wrap:wrap}.phone #banner span{flex:1 1 100%}
+.phone #tour{left:8px;right:8px;width:auto;max-width:none;bottom:8px !important;max-height:60%;overflow:auto}
+/* floating panels become a sheet across the bottom of the view; tap the title to fold it */
+.phone .plugPanel,.phone #shapePanel,.phone #lightPanel{left:0 !important;right:0 !important;top:auto !important;bottom:0;width:100% !important;max-height:52% !important;border-radius:14px 14px 0 0;border-width:1px 0 0;z-index:10}
+.phone .plugPanel.appWin{height:100%;max-height:100% !important;border-radius:0}
+.phone .sp-head{font-size:15px;padding:9px 12px !important;cursor:pointer}.phone .sp-head button{font-size:26px !important;padding:0 10px !important}
+.phone .ph-fold{max-height:46px !important;overflow:hidden}
+.phone .pp-body,.phone #spBody,.phone #lpBody{overscroll-behavior:contain}
+.phone #timeline{height:auto;padding-bottom:2px}
+.phone #tlTop{height:auto;flex-direction:column}.phone #tlCanvas{flex:none;width:100%;height:46px}
+.phone #tlTrans{border:0;justify-content:space-between;padding:2px 6px}.phone .tlx{width:40px;height:38px}.phone .tlx svg{width:19px;height:19px}
+.phone #tlTrans input{width:62px}.phone #tlControls{height:44px;scrollbar-width:none}.phone #tlControls>*{flex:none}.phone .tlb{height:34px;padding:0 12px}.phone #tlControls input[type=number]{width:66px}.phone #tlRange{min-width:150px;flex:none;height:28px}
+.phone #viewport.tl-on #shapeBar,.phone #viewport.tl-on #refCard{bottom:142px}
+.phone #shapeBar{max-width:calc(100% - 16px);overflow-x:auto}.phone #refCard{width:150px}
+.phone #drawBar{top:8px;left:6px;max-height:calc(100% - 16px);overflow-y:auto;scrollbar-width:none}.phone #viewport.tl-on #drawBar{max-height:calc(100% - 150px)}
+.phone .db-b,.phone .db-color{width:42px;height:40px;flex:none}
+.phone .sc-tile{padding:10px 2px;font-size:12px}
+/* phone on its side: tools down the right, buttons down the left */
+.phone.ph-land{--nav:50px}
+.ph-land #app{grid-template-rows:minmax(0,1fr);grid-template-columns:54px minmax(0,1fr) auto;padding-left:env(safe-area-inset-left)}
+.ph-land #phTop{grid-column:1;grid-row:1;flex-direction:column;padding:4px 0;border-bottom:0;border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
+.ph-land #phName{display:none}
+.ph-land #phTop button{height:38px}
+.ph-land main{grid-column:2;grid-row:1}
+.ph-land #shelf{grid-column:3;grid-row:1;width:134px;border:0;border-left:1px solid var(--line);min-height:0}
+.ph-land #shelfBtns{flex-wrap:wrap;overflow:hidden auto;flex:1;align-content:flex-start;justify-content:flex-start;min-height:0;column-gap:0}.ph-land .grp{display:contents}.ph-land #shelfBtns .sb.ico{width:58px;min-width:0;margin:0 1px;overflow:hidden}
+.ph-land #phNav{position:absolute;left:54px;right:134px;bottom:0;display:none}
+.phone.ph-land main,.phone.ph-land main.no-ol,.phone.ph-land main.no-attr,.phone.ph-land main.no-ol.no-attr{flex-direction:row}
+.phone.ph-land #outliner,.phone.ph-land #attr{height:100%;width:min(300px,46%);border-top:0;border-left:1px solid #111}
+.phone.ph-land .plugPanel:not(.appWin),.phone.ph-land #shapePanel,.phone.ph-land #lightPanel{left:auto !important;width:min(300px,50%) !important;max-height:100% !important;border-radius:14px 0 0 0}
+.phone.ph-land .ph-fold{max-height:46px !important}
+.phone.ph-land #menuSheet{top:6px;left:60px;max-height:calc(100dvh - 12px) !important}
+.phone:not(.ph-land) .ph-l{display:none !important}
+/* Sculptwerx on a phone */
+.phone.sf #app{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);padding-left:0}
+.phone.sf #phTop,.phone.sf #phNav,.phone.sf #shelf,.phone.sf #outliner,.phone.sf #attr{display:none !important}
+.phone.sf main{grid-row:1;grid-column:1}
+body.phone.sf #sfTop,body.phone.sf #sfIcons{left:6px;right:6px;transform:none;max-width:none;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;border-radius:12px}
+body.phone.sf #sfTop{top:calc(6px + env(safe-area-inset-top));padding:4px}
+body.phone.sf #sfTop>*,body.phone.sf #sfIcons>*{flex:none}
+.phone .sf-b{height:38px}.phone .sf-ib{width:42px;height:38px}
+body.phone.sf #sfTools{left:6px;right:6px;top:auto;bottom:calc(6px + env(safe-area-inset-bottom));max-height:none;flex-flow:row nowrap;overflow-x:auto;padding:6px;scrollbar-width:none}
+.phone .sf-tool{flex:none}.phone .sf-tsep{width:1px;height:40px;margin:6px 1px;flex:none}
+body.phone.sf #sfLeft{left:6px;top:calc(var(--sfTopH,110px) + 4px);transform:none;max-height:calc(100% - var(--sfTopH,110px) - 88px);padding:8px 5px;gap:8px;scrollbar-width:none}
+.phone .sf-pill{min-height:70px;height:16vh}
+body.phone.sf #sfExit{display:none}
+body.phone.sf #sfGz.show{bottom:calc(84px + env(safe-area-inset-bottom));max-width:calc(100% - 12px);overflow-x:auto}#sfGz button{flex:none}.phone #sfGz .gz-hint{display:none}
+body.phone.sf #sfPanel{left:6px;right:6px;width:auto;transform:none;max-height:calc(100% - var(--sfTopH,110px) - 96px)}
+body.phone.sf #viewCube{top:calc(var(--sfTopH,110px) + 2px);right:4px}
+.phone.ph-land.sf #sfLeft{max-height:calc(100% - var(--sfTopH,110px) - 84px);flex-flow:row;align-items:flex-start;overflow:auto}
+body.phone.ph-land.sf #sfIcons{visibility:hidden;height:0;padding:0;border:0;margin-top:-6px}
+.phone.ph-land.sf .sf-pill{height:70px}
+.phone.ph-land.sf .sf-pill .sf-pv{top:4px}
 </style>
 </head>
 <body>
@@ -938,7 +1032,7 @@ function resize() {
   const w = vp.clientWidth, h = vp.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h; updateCamera();
+  camera.aspect = w / h; if (camera.view && camera.view.enabled) { PH.cover = ''; phLens(); phSync(); } updateCamera();
   scene.traverse(c => { if (c.material && c.material.isLineMaterial) c.material.resolution.set(w, h); });
 }
 new ResizeObserver(resize).observe(vp);
@@ -1281,7 +1375,7 @@ function applySet(set, items, mods) {
     else set.add(it);
   }
 }
-const modsOf = e => (e.shiftKey && (e.ctrlKey || e.metaKey)) ? 'add' : e.shiftKey ? 'toggle' : (e.ctrlKey || e.metaKey) ? 'remove' : 'replace';
+const modsOf = e => (e.shiftKey && (e.ctrlKey || e.metaKey)) ? 'add' : e.shiftKey || PH.multi ? 'toggle' : (e.ctrlKey || e.metaKey) ? 'remove' : 'replace';
 
 function onSelChanged() {
   try { PUP.dirty = true; } catch (e) { }
@@ -1723,7 +1817,7 @@ function frameBox(box) {
   if (box.isEmpty()) return;
   const c = box.getCenter(V()), r = Math.max(0.3, box.getSize(V()).length() / 2);
   cam.target.copy(c);
-  cam.dist = r / Math.sin(PERSP_FOV * DEG / 2) * 1.15;
+  cam.dist = r / Math.sin(PERSP_FOV * DEG / 2) * 1.15 / phFit();
   updateCamera();
 }
 function frameSelection(all) {
@@ -4056,7 +4150,7 @@ function setTool(t) {
     if (!sculptBegin(o)) { tool = 'select'; return; }
     enterSculptwerx();
     updateGizmo(); renderShelf(); updateHUD(); renderAttr(); renderShapeBar();
-    if (!localStorage_get('pf.sculptTip2')) { localStorage_set('pf.sculptTip2', '1'); toast('Welcome to Sculptwerx. Drag on the model to sculpt, drag the background to turn around it. Shift smooths, Ctrl pushes in. The Polywerx button (or Esc) takes you back.'); }
+    if (!localStorage_get('pf.sculptTip2')) { localStorage_set('pf.sculptTip2', '1'); toast(PH.on ? 'One finger on the model sculpts, one finger beside it turns the view, two fingers move and zoom.' : 'Welcome to Sculptwerx. Drag on the model to sculpt, drag the background to turn around it. Shift smooths, Ctrl pushes in. The Polywerx button (or Esc) takes you back.'); }
     return;
   }
   if (t !== 'sculpt' && tool === 'sculpt') { tool = t; sculptEnd(); exitSculptwerx(); renderShapeBar(); }
@@ -4280,8 +4374,8 @@ function openContextMenu(e) {
   ctx.innerHTML = menuItemsHTML(items);
   ctx.style.display = 'block';
   const { x, y } = localXY(e);
-  ctx.style.left = Math.min(x, vp.clientWidth - ctx.offsetWidth - 4) + 'px';
-  ctx.style.top = Math.min(y, vp.clientHeight - ctx.offsetHeight - 4) + 'px';
+  ctx.style.left = Math.max(4, Math.min(x, vp.clientWidth - ctx.offsetWidth - 4)) + 'px';
+  ctx.style.top = Math.max(4, Math.min(y, vp.clientHeight - ctx.offsetHeight - 4)) + 'px';
 }
 $('#ctx').addEventListener('click', e => { const it = e.target.closest('[data-action]'); if (it) { closeMenus(); runAction(it.dataset.action); } });
 
@@ -4449,7 +4543,7 @@ $('#olRoot').addEventListener('click', e => {
   const it = e.target.closest('.ol-item');
   if (!it) { if (sel.mode === 'object') { sel.objects = []; onSelChanged(); } return; }
   if (sel.mode !== 'object') setMode('object');
-  sel.objects = applyArr(sel.objects, [it.dataset.id], (e.ctrlKey || e.metaKey) ? 'toggle' : e.shiftKey ? 'add' : 'replace');
+  sel.objects = applyArr(sel.objects, [it.dataset.id], (e.ctrlKey || e.metaKey || PH.multi) ? 'toggle' : e.shiftKey ? 'add' : 'replace');
   onSelChanged();
 });
 $('#olRoot').addEventListener('dblclick', e => {
@@ -6092,7 +6186,7 @@ function enterDraw(o) {
   if (D2.lockCam) d2FrameCamera(o);
   $('#drawBar').style.display = 'flex'; renderDrawBar();
   updateGizmo(); renderShelf(); renderAttr(); updateHUD(); updateOverlays();
-  if (!localStorage_get('pf.drawTip')) { localStorage_set('pf.drawTip', '1'); toast('Draw mode: the camera is locked on the sheet. Middle drag or Alt+drag pans, the wheel zooms. Pick tools on the left (B brush, E eraser, K fill). Esc or Done finishes.'); }
+  if (!localStorage_get('pf.drawTip')) { localStorage_set('pf.drawTip', '1'); toast(PH.on ? 'Draw with one finger. Two fingers move and zoom. Brush size and colors are in Settings. Tap Done to finish.' : 'Draw mode: the camera is locked on the sheet. Middle drag or Alt+drag pans, the wheel zooms. Pick tools on the left (B brush, E eraser, K fill). Esc or Done finishes.'); }
 }
 function exitDraw() {
   const o = d2Obj(); D2.id = null; D2.stroke = null; D2.ik = null; D2.boneDrag = null;
@@ -8044,7 +8138,7 @@ $('#msBody').addEventListener('click', e => {
   if (item) { $('#menuSheet').style.display = 'none'; runAction(item.dataset.action); return; }
   const g = e.target.closest('.ms-grp'); if (g && e.target.closest('button')) { const i = +g.dataset.msg; renderMenuSheet(g.classList.contains('open') ? -1 : i); }
 });
-document.addEventListener('pointerdown', e => { if (!e.target.closest('#menuSheet') && !e.target.closest('#menuFab')) $('#menuSheet').style.display = 'none'; });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#menuSheet') && !e.target.closest('#menuFab') && !e.target.closest('#phMenu')) $('#menuSheet').style.display = 'none'; });
 
 
 /* ---------- Characters built from many parts (arms, hooves, straps as separate meshes) ---------- */
@@ -8240,7 +8334,9 @@ function renderShelf() {
   const groups = [[]]; (shelves[tabIx] ? shelves[tabIx].items : []).forEach((id, i) => { if (id === '-') groups.push([]); else { const it = shelfItem(id); if (it) groups[groups.length - 1].push(btn(it, false, i)); } });
   const pinned = SHELF_PINNED.map(g => `<div class="grp pin">${g.map(id => btn(SHELF_CAT.get(id), true)).join('')}</div>`).join('');
   const body = groups.filter(g => g.length).map(g => `<div class="grp">${g.join('')}</div>`).join('') || `<div class="shelf-empty">This shelf is empty. Drag buttons here from another shelf, right-click a button to copy it here, or use <b>Edit shelves</b>.</div>`;
+  const scr = ['#shelfTabs', '#shelfBtns'].map(q => { const n = $(q); return n ? [n.scrollLeft, n.scrollTop] : [0, 0]; });
   $('#shelf').innerHTML = `<div id="shelfTabs">${shelves.map((s, i) => `<button class="stab ${i === tabIx ? 'on' : ''}" data-stab="${i}" title="Double-click to rename. Drop a button here to copy it to this shelf.">${esc(s.name)}</button>`).join('')}<button class="stab add" data-stab="new" title="New shelf">+</button><span style="flex:1"></span><button class="stab edit" data-stab="edit" title="Add, remove and reorder buttons and shelves">Edit shelves</button></div><div id="shelfBtns">${pinned}${body}</div>`;
+  ['#shelfTabs', '#shelfBtns'].forEach((q, i) => { const n = $(q); if (scr[i][0] || scr[i][1]) { n.scrollLeft = scr[i][0]; n.scrollTop = scr[i][1]; } });
 }
 // make sure a button exists on screen (used by the guided tour): switch to a shelf that has it
 function shelfReveal(id) {
@@ -8880,6 +8976,154 @@ window.addEventListener('message', e => {
 });
 
 /* ============================================================
+   Phone layout and touch
+   The layout follows the size of the screen and changes when the phone is turned. Display > Phone Layout can force it on or off.
+   Touch works in every layout: one finger uses the tool or turns the view, two fingers move and zoom, press and hold opens the marking menu.
+   ============================================================ */
+const phQuery = [matchMedia('(max-width:760px)'), matchMedia('(pointer:coarse) and (max-height:520px)')];
+const PH = { mode: localStorage_get('polywerx.phone') || 'auto', on: false, land: false, multi: false, sheet: '', cover: '', coverPx: [0, 0], tl: null };
+const phIco = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const phTop = document.createElement('div'); phTop.id = 'phTop';
+phTop.innerHTML = [['menu', 'All menus', '<path d="M4 7h16M4 12h16M4 17h16"/>']].map(([k, t, d]) => `<button id="phMenu" data-ph="${k}" aria-label="${t}">${phIco(d)}</button>`).join('') + '<span id="phName"></span>' +
+  [['undo', 'Undo', '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 016 6"/>'], ['redo', 'Redo', '<path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 00-6 6"/>'], ['multi', 'Add to selection', '<rect x="3" y="3" width="11" height="11" rx="2"/><path d="M17 12v9M12.500 16.500h9"/>'], ['frame', 'Center the selection', '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.500"/>']].map(([k, t, d]) => `<button data-ph="${k}" aria-label="${t}">${phIco(d)}</button>`).join('');
+const phTabs = [['tools', 'Tools', '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'], ['ol', 'Objects', '<path d="M5 6h14M9 12h10M9 18h10M5 6v12"/>'], ['attr', 'Settings', '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'], ['tl', 'Timeline', '<path d="M3 17h18M6 17v-4M10 17v-7M14 17v-4M18 17v-7"/><path d="M9 5l4 2-4 2z"/>']];
+phTop.innerHTML += phTabs.filter(t => t[0] !== 'tools').map(([k, t, d]) => `<button class="ph-l" data-ph="${k}" aria-label="${t}">${phIco(d)}</button>`).join('');
+const phNav = document.createElement('div'); phNav.id = 'phNav';
+phNav.innerHTML = phTabs.map(([k, t, d]) => `<button data-ph="${k}">${phIco(d)}${t}</button>`).join('');
+$('#app').append(phTop, phNav);
+
+const phPanels = () => [...document.querySelectorAll('.plugPanel,#shapePanel,#lightPanel')].filter(p => p.style.display === 'flex');
+function phSheet(k) {   // open one bottom sheet: Objects, Settings or none
+  PH.sheet = k;
+  if (k) for (const p of phPanels()) p.querySelector('.sp-head button').click();
+  document.body.classList.toggle('ph-ol', k === 'ol'); document.body.classList.toggle('ph-attr', k === 'attr'); phSync();
+}
+function phTimeline(on) { const keep = localStorage_get('pf.tlMin'); showTimeline(on); if (keep !== null) localStorage_set('pf.tlMin', keep); phSync(); }
+for (const bar of [phTop, phNav]) bar.addEventListener('click', e => {
+  const b = e.target.closest('[data-ph]'); if (!b) return; const k = b.dataset.ph;
+  if (k === 'menu') $('#menuFab').click();
+  else if (k === 'undo' || k === 'redo') runAction('edit.' + k);
+  else if (k === 'frame') runAction(sel.mode === 'object' && !sel.objects.length ? 'view.frameAll' : 'view.frame');
+  else if (k === 'multi') { PH.multi = !PH.multi; toast(PH.multi ? 'Each tap now adds to the selection, or takes away.' : 'Each tap now selects one thing.'); }
+  else if (k === 'tl') { phSheet(''); phTimeline(!timelineShown()); }
+  else if (k === 'tools') { for (const p of phPanels()) p.querySelector('.sp-head button').click(); phSheet(''); }
+  else phSheet(PH.sheet === k ? '' : k);
+  phSync();
+});
+// tap a panel's title to fold it out of the way
+vp.addEventListener('click', e => { const h = PH.on && e.target.closest('.sp-head'); if (h && !e.target.closest('button')) { h.parentElement.classList.toggle('ph-fold'); phSync(); } });
+
+/* keep the model in the part of the view that nothing covers */
+function phSync() {
+  if (!PH.on) return;
+  const ps = phPanels();
+  if (ps.length && PH.sheet) { PH.sheet = ''; document.body.classList.remove('ph-ol', 'ph-attr'); }
+  document.body.classList.toggle('ph-pan', ps.length > 0);
+  let x = 0, y = 0;
+  if (!SF.on) {
+    for (const p of ps) if (!p.classList.contains('appWin') && !p.classList.contains('ph-fold')) { if (PH.land) x = Math.max(x, p.offsetWidth); else y = Math.max(y, p.offsetHeight); }
+    if (timelineShown()) y = Math.max(y, $('#timeline').offsetHeight);
+  }
+  const key = x + ',' + y + ',' + vp.clientWidth + ',' + vp.clientHeight;
+  if (key !== PH.cover) { PH.cover = key; PH.coverPx = [x, y]; phLens(); }
+  const a = active(), nm = $('#phName'), t = PH.multi || sel.objects.length > 1 ? `${sel.mode === 'object' ? sel.objects.length : sel.comp.size} selected` : sel.mode !== 'object' && target() ? `${target().name}: ${sel.comp.size} ${sel.mode}` : a ? a.name : 'Polywerx';
+  if (nm.textContent !== t) nm.textContent = t;
+  const lit = { ol: PH.sheet === 'ol', attr: PH.sheet === 'attr', tl: timelineShown(), tools: !PH.sheet && !ps.length, multi: PH.multi };
+  for (const b of document.querySelectorAll('[data-ph]')) b.classList.toggle('on', !!lit[b.dataset.ph]);
+}
+function phLens() {
+  const w = vp.clientWidth, h = vp.clientHeight, [x, y] = PH.on ? PH.coverPx : [0, 0];
+  if (!w || !h) return;
+  if (x || y) camera.setViewOffset(w, h, Math.round(Math.min(x, w * .8) / 2), Math.round(Math.min(y, h * .8) / 2), w, h); else camera.clearViewOffset();
+  updateCamera();
+}
+/* share of the view's height and width that is free, so Center fits the model into it */
+function phFit() { const w = vp.clientWidth || 1, h = vp.clientHeight || 1, [x, y] = PH.on ? PH.coverPx : [0, 0]; return Math.max(.2, Math.min(1, (h - y) / h, (w - x) / h)); }
+
+function phApply() {
+  const on = PH.mode === 'on' || (PH.mode === 'auto' && phQuery.some(q => q.matches)), land = on && innerWidth > innerHeight && innerHeight < 560;
+  if (on === PH.on && land === PH.land) { if (on) phSync(); return; }
+  const was = PH.on; PH.on = on; PH.land = land;
+  document.body.classList.toggle('phone', on); document.body.classList.toggle('ph-land', land);
+  if (on && !was) { PH.tl = timelineShown(); phTimeline(false); }
+  if (!on && was) { PH.sheet = ''; PH.multi = false; PH.cover = ''; PH.coverPx = [0, 0]; document.body.classList.remove('ph-ol', 'ph-attr', 'ph-pan'); document.querySelectorAll('.ph-fold').forEach(p => p.classList.remove('ph-fold')); if (PH.tl) phTimeline(true); }
+  requestAnimationFrame(() => { resize(); phLens(); phSync(); drawTimeline(); drawRange(); sfPlaceIcons(); });
+}
+for (const q of phQuery) q.addEventListener('change', phApply);
+window.addEventListener('resize', phApply);
+setInterval(() => { if (PH.on && !document.hidden) phSync(); }, 200);
+Object.assign(ACTIONS, {
+  'disp.phAuto': { label: 'Phone Layout: Automatic', check: () => PH.mode === 'auto', fn: () => phSet('auto') },
+  'disp.phOn': { label: 'Phone Layout: Always', check: () => PH.mode === 'on', fn: () => phSet('on') },
+  'disp.phOff': { label: 'Phone Layout: Never', check: () => PH.mode === 'off', fn: () => phSet('off') }
+});
+MENUS.find(m => m[0] === 'Display')[1].push('-', '#Screen', 'disp.phAuto', 'disp.phOn', 'disp.phOff');
+function phSet(m) { PH.mode = m; localStorage_set('polywerx.phone', m); phApply(); }
+
+/* ---------- touch on the 3D view ---------- */
+const TG = { pts: new Map(), held: null, live: null, two: null, nav: null, timer: 0, long: 0, send: false };
+const tgBrush = () => ['paint', 'sculpt', 'draw2d', 'plugin', 'lasso', 'puppet'].includes(tool);
+const tgStop = e => { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+function tgSend(type, e, at = e) {
+  TG.send = true;
+  try { canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: e.pointerId, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.clientX, clientY: at.clientY, pressure: e.pressure || .5 })); } finally { TG.send = false; }
+}
+function tgClear() { clearTimeout(TG.timer); clearTimeout(TG.long); }
+function tgStart() {   // the first finger is really using the tool
+  const d = TG.held; if (!d) return; tgClear(); TG.held = null; TG.live = d; tgSend('pointerdown', d);
+}
+vp.addEventListener('pointerdown', e => {
+  if (TG.send || e.pointerType !== 'touch' || e.target !== canvas) return;
+  tgStop(e); closeMenus(); if (document.activeElement && document.activeElement !== canvas) document.activeElement.blur();
+  try { canvas.setPointerCapture(e.pointerId); } catch (x) { }
+  TG.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (TG.pts.size === 1) {
+    TG.held = { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY, pressure: e.pressure };
+    if (tgBrush()) TG.timer = setTimeout(tgStart, 90);   // a moment for the second finger to land before a brush starts
+    else TG.long = setTimeout(() => { const d = TG.held; if (!d) return; TG.held = null; TG.nav = { dead: true }; openContextMenu({ clientX: d.clientX, clientY: d.clientY }); if (navigator.vibrate) navigator.vibrate(12); }, 520);
+  } else if (TG.pts.size === 2) {
+    tgClear(); TG.held = null; TG.nav = null; if (TG.live) { const l = TG.live; TG.live = null; tgSend('pointerup', l, TG.last || l); }
+    TG.two = tgPair();
+  }
+}, true);
+const tgPair = () => { const [a, b] = [...TG.pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; };
+vp.addEventListener('pointermove', e => {
+  if (TG.send || e.pointerType !== 'touch' || !TG.pts.has(e.pointerId)) return;
+  const p = TG.pts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (TG.two) {
+    tgStop(e); if (TG.pts.size !== 2) return; const n = tgPair(), o = TG.two; TG.two = n;
+    cam.dist *= o.d / n.d; const s = 2 * cam.dist * Math.tan(PERSP_FOV * DEG / 2) / canvas.clientHeight;
+    cam.target.addScaledVector(V().setFromMatrixColumn(camera.matrixWorld, 0), -(n.x - o.x) * s).addScaledVector(V().setFromMatrixColumn(camera.matrixWorld, 1), (n.y - o.y) * s);
+    updateCamera(); return;
+  }
+  if (TG.held) {
+    tgStop(e); const d = TG.held; if (Math.hypot(e.clientX - d.clientX, e.clientY - d.clientY) < 7) return;
+    // dragging: a gizmo handle or a brush takes it, anything else turns the view
+    tgClear(); let use = tool !== 'joint';
+    if (tool === 'paint') { const h = pickObject(d); use = !!h; }
+    if (!use) { TG.held = null; TG.nav = {}; return; }
+    tgStart();
+    if (press) { press = null; TG.live = null; TG.nav = {}; }
+    return;
+  }
+  if (TG.nav) { tgStop(e); if (!TG.nav.dead) { cam.yaw -= dx * .008; cam.pitch += dy * .008; if (cam.view !== 'persp') leaveOrthoView(); updateCamera(); } return; }
+  if (TG.live) TG.last = { clientX: e.clientX, clientY: e.clientY };
+}, true);
+for (const type of ['pointerup', 'pointercancel']) vp.addEventListener(type, e => {
+  if (TG.send || e.pointerType !== 'touch' || !TG.pts.has(e.pointerId)) return;
+  TG.pts.delete(e.pointerId);
+  const live = TG.live; TG.live = null;
+  if (TG.held && type === 'pointerup' && !tgBrush() && tool !== 'joint') { tgStop(e); clickSelect(e); }   // a tap picks what is under it, even through a gizmo handle
+  else if (TG.held && type === 'pointerup') { tgStart(); TG.live = null; if (!live) { tgStop(e); tgSend('pointerup', e); } }   // a tap
+  else if (TG.two || TG.nav) tgStop(e);
+  else if (live && type === 'pointercancel') tgSend('pointerup', e, TG.last || e);
+  tgClear(); TG.held = null; TG.last = null;
+  if (!TG.pts.size) { TG.two = TG.nav = null; if (tool === 'plugin' && PLUG.tool && PLUG.tool.leave) PLUG.tool.leave(); }
+  else if (TG.two) TG.nav = { dead: true };
+}, true);
+phApply();
+
+/* ============================================================
    Render loop
    ============================================================ */
 function render() {
@@ -9329,8 +9573,8 @@ render();
 plugStart();
 let tourSeen = false;
 try { tourSeen = !!localStorage.getItem('polyform3d.tourSeen'); } catch (e) { tourSeen = false; }
-if (!saved && !tourSeen) setTimeout(startTour, 400);
-window.__polyform = { importSoup: (P, name) => importDense(name, weldSoup(P)), tc, active, pivot, tour, STEPS, startTour, goStep, objects, sel, cmd, setMode, setTool, display, serialize, deserialize, undo, redo, createPrimitive, createLight, createJointAt, bindSkin, PRIMS, buildTopo, catmullClark, faceNormal, faceCenter, V, THREE, scene, camera, cam, updateCamera, onSelChanged, onCompChanged, setView, frameSelection, exportOBJText, parseOBJ, history, getTopo, runAction, renderAttr, camera, cam, active, sculpt, anim, setFrame, keyShapes, hideFaces, shapeFromRegion, lipSyncSet, addLayer, setLayerWeight, toggleLayer, bakeLayer, deleteLayer, endShapeEdit, beginShapeEdit, buildMorphClip, evalTrack, setKey, boxSelect, pointInPoly, get shapeEdit() { return shapeEdit; }, get tool() { return tool; }, texStore, addTexture, showTimeline, renderShapePanel, get shapePanelOpen() { return shapePanelOpen; }, set shapePanelOpen(v) { shapePanelOpen = v; }, matchDrawings, get sampleApi() { return sampleApi; }, set sampleApi(v) { sampleApi = v; }, SF, runSimplify, setPM, symmetrize, setMode, onCompChanged, PUP, pupFor, pupSolve, pupCheck, pupLock, pupRigFrom, addFacePoints, rigFace, unrigFace, removeFaceRig, facePointsOf, fp, lightAngles, placeLightAround, aimPointOf, subjectRadius, get lightPanelOpen() { return lightPanelOpen; }, D2, createDrawing, d2Obj, d2Bind, d2Joints, d2Layers, setD2Tool, d2Composite, d2Undo, keyJoints, applyFrame, PLUG, plugRunCode, plugInstall, plugToggle, plugManager };
+if (!saved && !tourSeen && !PH.on) setTimeout(startTour, 400);
+window.__polyform = { importSoup: (P, name) => importDense(name, weldSoup(P)), tc, active, pivot, tour, STEPS, startTour, goStep, objects, sel, cmd, setMode, setTool, display, serialize, deserialize, undo, redo, createPrimitive, createLight, createJointAt, bindSkin, PRIMS, buildTopo, catmullClark, faceNormal, faceCenter, V, THREE, scene, camera, cam, updateCamera, onSelChanged, onCompChanged, setView, frameSelection, exportOBJText, parseOBJ, history, getTopo, runAction, renderAttr, camera, cam, active, sculpt, anim, setFrame, keyShapes, hideFaces, shapeFromRegion, lipSyncSet, addLayer, setLayerWeight, toggleLayer, bakeLayer, deleteLayer, endShapeEdit, beginShapeEdit, buildMorphClip, evalTrack, setKey, boxSelect, pointInPoly, get shapeEdit() { return shapeEdit; }, get tool() { return tool; }, texStore, addTexture, showTimeline, renderShapePanel, get shapePanelOpen() { return shapePanelOpen; }, set shapePanelOpen(v) { shapePanelOpen = v; }, matchDrawings, get sampleApi() { return sampleApi; }, set sampleApi(v) { sampleApi = v; }, SF, runSimplify, setPM, symmetrize, setMode, onCompChanged, PUP, pupFor, pupSolve, pupCheck, pupLock, pupRigFrom, addFacePoints, rigFace, unrigFace, removeFaceRig, facePointsOf, fp, lightAngles, placeLightAround, aimPointOf, subjectRadius, get lightPanelOpen() { return lightPanelOpen; }, D2, createDrawing, d2Obj, d2Bind, d2Joints, d2Layers, setD2Tool, d2Composite, d2Undo, keyJoints, applyFrame, PLUG, PH, TG, phSync, plugRunCode, plugInstall, plugToggle, plugManager };
 </script>
 </body>
 </html>
