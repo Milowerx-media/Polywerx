@@ -8742,6 +8742,12 @@ function plugMakeApi(p) {
     importFile: f => readImportFile(f),
     saveFile: (name, data) => offerFile(name, data, typeof data === 'string' ? data : null),
     exportGLB: () => new Promise((res, rej) => { let ok = false; exportGLB(g => { ok = true; res(g); }).then(() => { if (!ok) rej(new Error('Nothing was exported.')); }, rej); }),
+    /* save any three.js objects as a .glb file (zipped inside Claude, which only saves some file types) */
+    async saveGLB(name, list) {
+      const glb = await new GLTFExporter().parseAsync(list, { binary: true });
+      if (plugInClaude() && window.JSZip) { const z = new JSZip(); z.file(name + '.glb', glb); await offerFile(name + '_glb.zip', await z.generateAsync({ type: 'blob' }), null); } else await offerFile(name + '.glb', glb, null);
+      return glb.byteLength;
+    },
     loadScript: url => new Promise((res, rej) => { const s = document.createElement('script'); s.src = url; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + url)); document.head.appendChild(s); }),
     ray: e => { setRay(e); return raycaster; },
     pick: (e, o) => { setRay(e); return raycaster.intersectObject(o.node, false)[0] || null; },

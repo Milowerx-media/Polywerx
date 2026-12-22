@@ -36,7 +36,7 @@ The file cannot use `import`. Use `api.THREE` (three.js r160) and `api.loadScrip
 | `data(o)`, `setData(o, value)` | Your own settings on an object, saved in the scene file and covered by undo. |
 | `storage.get(key)`, `storage.set(key, value)` | Your own settings in this browser. |
 | `ray(e)`, `pick(e, o)` | A three.js raycaster aimed from a pointer event, and the hit on one object. |
-| `importFile(file)`, `exportGLB()`, `saveFile(name, data)` | Load a model, get the scene as a GLB, offer a download. |
+| `importFile(file)`, `exportGLB()`, `saveGLB(name, [objects])`, `saveFile(name, data)` | Load a model, get the scene as a GLB, save three.js objects as a .glb, offer a download. |
 | `toast(text)`, `modal(title, html, buttons)`, `loadScript(url)` | Messages, dialogs, outside libraries. |
 
 `hair.js` in this folder is written with the same `api`, so it doubles as a large example.

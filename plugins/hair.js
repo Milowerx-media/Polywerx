@@ -2,7 +2,7 @@
    A few hundred "guide" hairs hold the style and the physics. Thousands of strands are drawn between them on the graphics card.
    Everything is stored with the mesh in api.data(o), in the mesh's own space, so it is saved with the scene and undo covers it. */
 Polywerx.registerPlugin({
-  id: 'hair', name: 'Hair', version: '1.0', author: 'Polywerx',
+  id: 'hair', name: 'Hair', version: '1.1', author: 'Polywerx',
   description: 'Grow, comb and simulate hair and fur on any mesh, then turn it into a model for printing or games.',
   setup(api) {
     const { THREE, scene, camera, canvas, viewport } = api;
@@ -524,6 +524,78 @@ void hairCalc(){
       d.off = true; store(H); api.stopTool(); api.select(m.id); api.commit('Hair to mesh');
       api.toast(`Made ${m.name} with ${faces.length.toLocaleString()} faces. The live hair is hidden so you do not see both.`); return m;
     }
+    /* ===== for Nomad and other paint-on-the-points sculpting apps: every strand becomes a thin solid, and the look is baked into the point colors ===== */
+    function bakeHair(H, budget, thick) {
+      const d = H.data, p = d.p, gs = d.guides, G = gs.length; ensure(H); if (H.fresh || !H.P) { place(H); targets(H); H.P.set(H.R); H.Q.set(H.R); }
+      const { P, M } = H, { rt, gi, rs } = H.kids, W3 = H.mesh.geometry.attributes.hW.array, sc = Math.cbrt(Math.abs(H.o.node.matrixWorld.determinant())) || 1, hr = d.hd.r * sc, sides = p.width > 4 ? 5 : 4;
+      const c0 = new THREE.Color(p.root), c1 = new THREE.Color(p.tip), shade = .4 / Math.max(1, p.len * 1.4), rings = p.curl > .05 ? Math.min(36, Math.round(8 + p.turns * 4)) : p.len < .4 ? 5 : 11;
+      const nU = p.width > 4 ? 0 : G, uS = 8, uR = Math.min(rings, 14), n = Math.max(1, Math.min(H.N, Math.floor((budget - nU * uS * (uR + 1)) / (sides * (rings + 1)))));
+      const pos = [], col = [], idx = [], ph = i => { const x = Math.sin(i * 12.9898) * 43758.5453; return 6.2832 * (x - Math.floor(x)); };
+      const curve = (g, t, o) => { const s = t * (K - 1), i = Math.min(K - 2, Math.floor(s)), f = s - i, b0 = (g * K + i) * 3; for (let a = 0; a < 3; a++) { const b = P[b0 + a], c = P[b0 + 3 + a], x = i ? P[b0 - 3 + a] : 2 * b - c, y = i < K - 2 ? P[b0 + 6 + a] : 2 * c - b; o[a] = .5 * (2 * b + (c - x) * f + (2 * x - 5 * b + 4 * c - y) * f * f + (3 * b - x - 3 * c + y) * f * f * f); } return o; };
+      const T = V(), N = V(), B = V(), q = [0, 0, 0];
+      const tube = (get, ns, nr, rad, tt1, phase, tone, up, fz, chunky) => {
+        const pts = [], base = pos.length / 3; for (let r = 0; r <= nr; r++) pts.push(V(...get(r / nr * tt1)));
+        N.set(1, 0, 0); if (Math.abs(N.dot(T.copy(pts[1]).sub(pts[0]).normalize())) > .8) N.set(0, 0, 1);
+        const line = pts.map((a, r) => {   // the same curl and frizz as on screen
+          T.copy(pts[Math.min(nr, r + 1)]).sub(pts[Math.max(0, r - 1)]).normalize(); N.addScaledVector(T, -N.dot(T)).normalize(); B.crossVectors(T, N);
+          const tt = r / nr * tt1, an = phase + 6.2832 * p.turns * tt, cr = !fz ? 0 : p.curl * hr * .2 * smooth(0, .3, tt), f = fz ? p.frizz * hr * .07 * tt * (.4 + fz[0]) : 0;
+          return a.clone().addScaledVector(N, Math.cos(an) * cr + (f && f * Math.sin(tt * 21 + fz[1] * 50))).addScaledVector(B, Math.sin(an) * cr + (f && f * Math.sin(tt * 17 + fz[2] * 70)));
+        });
+        N.copy(up);
+        for (let r = 0; r <= nr; r++) {
+          T.copy(line[Math.min(nr, r + 1)]).sub(line[Math.max(0, r - 1)]).normalize(); if (Math.abs(N.dot(T)) > .98) N.set(T.y, T.z, T.x); N.addScaledVector(T, -N.dot(T)).normalize(); B.crossVectors(T, N);
+          const t = r / nr, tt = t * tt1, w = rad * (chunky ? (.7 + .3 * smooth(0, .25, t)) * (1 - .9 * t ** 2.4) : 1 - .8 * t * t), k = smooth(.05, 1, tt), l = tone * lerp(.45, 1, smooth(0, shade, tt)), c = line[r]; if (!r) c.addScaledVector(up, -hr * .03); if (!fz) c.addScaledVector(up, -rad * .75);   // rooted just under the skin, and the body sits behind the strands
+          for (let s = 0; s < ns; s++) { const a = 6.2832 * s / ns, x = Math.cos(a) * w, y = Math.sin(a) * w * (chunky ? .7 : 1); pos.push(c.x + B.x * x + N.x * y, c.y + B.y * x + N.y * y, c.z + B.z * x + N.z * y); col.push(Math.min(1, lerp(c0.r, c1.r, k) * l), Math.min(1, lerp(c0.g, c1.g, k) * l), Math.min(1, lerp(c0.b, c1.b, k) * l)); }
+          if (r) { const a = base + (r - 1) * ns, b = base + r * ns; for (let s = 0; s < ns; s++) { const e = (s + 1) % ns; idx.push(a + s, b + s, b + e, a + s, b + e, a + e); } }
+        }
+        const z = base + nr * ns; for (let s = 1; s < ns - 1; s++) { idx.push(base, base + s, base + s + 1); idx.push(z, z + s + 1, z + s); }
+      };
+      const upOf = i => { const m = i * 12, g = gs[i].n; return V(M[m] * g[0] + M[m + 3] * g[1] + M[m + 6] * g[2], M[m + 1] * g[0] + M[m + 4] * g[1] + M[m + 7] * g[2], M[m + 2] * g[0] + M[m + 5] * g[1] + M[m + 8] * g[2]).normalize(); };
+      for (let i = 0; i < nU; i++) tube(t => curve(i, t, [0, 0, 0]), uS, uR, d.sp * sc * .42, .9, ph(i), .72, upOf(i), null, true);   // darker body underneath, so no skin shows through
+      const rad = p.width * hr * .0042 * (p.width > 4 ? .8 : Math.sqrt(H.N / n) * 1.25) * thick;
+      for (let s = 0; s < n; s++) {
+        const g0 = gi[s * 3];
+        tube(tt => {
+          const cl = p.clump * smooth(0, .8, tt), k = 1 - .93 * p.clump * tt ** .7, o = [0, 0, 0];
+          for (let j = 0; j < 3; j++) { const wj = lerp(W3[s * 3 + j], j ? 0 : 1, cl); if (wj < .002) continue; const i = gi[s * 3 + j], m = i * 12, x = rt[s * 3], y = rt[s * 3 + 1], z = rt[s * 3 + 2]; curve(i, tt, q); for (let a = 0; a < 3; a++) o[a] += wj * (q[a] + (M[m + a] * x + M[m + 3 + a] * y + M[m + 6 + a] * z + M[m + 9 + a] - P[i * K * 3 + a]) * k); }
+          return o;
+        }, sides, rings, rad, 1 - p.rand * rs[s * 4], lerp(6.2832 * rs[s * 4 + 1], ph(g0), p.clump), (.72 + .56 * rs[s * 4 + 2]) * (p.width > 4 ? 1.05 : 1.3), upOf(g0), [rs[s * 4], rs[s * 4 + 1], rs[s * 4 + 2]], p.width > 4);
+      }
+      return solid(H.o.name.replace(/\d+$/, '') + '_hair', pos, col, idx, .55);
+    }
+    function solid(name, pos, col, idx, rough) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: rough, metalness: 0 })); m.name = name; m.material.name = name; return m;
+    }
+    function bakeModel(o, H) {   // the model as posed right now, with its color and texture baked into the points
+      const g = o.node.geometry, cv = g.userData.cornerVert, uv = g.attributes.uv, vc = g.attributes.color, mat = [].concat(o.node.material)[0], n = o.pm.verts.length, map = new Int32Array(n).fill(-1), pos = [], col = [], cnt = [], idx = [], v = V(), base = new THREE.Color(o.mat && o.mat.color || '#ffffff'), c = new THREE.Color();
+      let px = null, iw = 0, ih = 0; const im = mat && mat.map && mat.map.image;
+      if (im && uv) try { const k = Math.min(1, 2048 / Math.max(im.width, im.height)), cn = document.createElement('canvas'); iw = cn.width = Math.max(1, Math.round(im.width * k)); ih = cn.height = Math.max(1, Math.round(im.height * k)); const x = cn.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, iw, ih); px = x.getImageData(0, 0, iw, ih).data; } catch (e) { px = null; }
+      const rep = mat && mat.map ? mat.map.repeat : { x: 1, y: 1 }, flip = !(mat && mat.map) || mat.map.flipY, wrap = x => x - Math.floor(x); o.node.updateWorldMatrix(true, false); if (o.node.skeleton) o.node.skeleton.bones.forEach(b => b.updateWorldMatrix(true, false));
+      for (let k = 0; k < cv.length; k++) {
+        const i = cv[k]; let j = map[i]; if (j < 0) { j = map[i] = cnt.length; o.node.getVertexPosition(k, v).applyMatrix4(o.node.matrixWorld); pos.push(v.x, v.y, v.z); col.push(0, 0, 0); cnt.push(0); }
+        c.copy(base); if (vc && o.vcol) { c.r *= vc.getX(k); c.g *= vc.getY(k); c.b *= vc.getZ(k); }
+        if (px) { const x = Math.min(iw - 1, Math.floor(wrap(uv.getX(k) * rep.x) * iw)), t = wrap(uv.getY(k) * rep.y), y = Math.min(ih - 1, Math.floor((flip ? 1 - t : t) * ih)), q = (Math.max(0, y) * iw + x) * 4, tc = new THREE.Color().setRGB(px[q] / 255, px[q + 1] / 255, px[q + 2] / 255, THREE.SRGBColorSpace); c.multiply(tc); }
+        col[j * 3] += c.r; col[j * 3 + 1] += c.g; col[j * 3 + 2] += c.b; cnt[j]++; idx.push(j);
+      }
+      for (let j = 0; j < cnt.length; j++) for (let a = 0; a < 3; a++) col[j * 3 + a] /= cnt[j];
+      if (H) {   // tint the skin under the hair, so gaps between strands do not flash bare
+        const rc = new THREE.Color(H.data.p.root).multiplyScalar(.8), R = H.data.sp * 1.15, vs = o.pm.verts;
+        for (let i = 0; i < n; i++) { const j = map[i]; if (j < 0) continue; let m = 1e9; for (const g of H.data.guides) { const e = (g.p[0] - vs[i][0]) ** 2 + (g.p[1] - vs[i][1]) ** 2 + (g.p[2] - vs[i][2]) ** 2; if (e < m) m = e; } const k = 1 - smooth(.55, 1, Math.sqrt(m) / R); if (k) { col[j * 3] = lerp(col[j * 3], rc.r, k); col[j * 3 + 1] = lerp(col[j * 3 + 1], rc.g, k); col[j * 3 + 2] = lerp(col[j * 3 + 2], rc.b, k); } }
+      }
+      return solid(o.name, pos, col, idx, o.mat && o.mat.roughness != null ? o.mat.roughness : .6);
+    }
+    async function toNomad(H, budget, thick, withModel) {
+      const list = [bakeHair(H, budget, thick)]; if (withModel) list.unshift(bakeModel(H.o, H));
+      const tris = list.reduce((s, m) => s + m.geometry.index.count / 3, 0), bytes = await api.saveGLB(list[list.length - 1].name, list);
+      list.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); return { tris, bytes };
+    }
+    function nomadDialog(H) {
+      api.modal('Save hair for Nomad', `<p>Saves a <b>.glb</b> file where the strands are real shapes and their colors and shading are baked in, so it looks close to what you see here. The skin under the hair is tinted to match. It is saved the way it hangs right now.</p>
+<div class="row"><label>Detail</label><select id="hairDet"><option value="90000">Light, for a phone</option><option value="260000" selected>Normal</option><option value="600000">High</option></select></div><div class="row"><label>Thickness</label><input id="hairThick" type="range" min="0.5" max="3" step="0.05" value="1"></div><div class="row"><label>Add model too</label><input id="hairWith" type="checkbox" checked style="justify-self:start"></div>
+<p style="color:var(--muted)">With the model included, the hair lines up with it. It does not move by itself in Nomad.</p>`,
+        [{ label: 'Cancel' }, { label: 'Save file', primary: true, fn: () => { const q = x => document.querySelector(x), a = [+q('#hairDet').value, +q('#hairThick').value, q('#hairWith').checked]; api.toast('Baking the hair…'); setTimeout(() => toNomad(H, ...a).catch(e => { console.error(e); api.toast('Could not save the hair: ' + e.message); }), 60); } }]);
+    }
     function meshDialog(H) {
       api.modal('Turn hair into a model', `<p>Makes an ordinary mesh you can sculpt, print or export. The live hair is hidden but kept, so you can come back to it.</p><p><b>Solid locks</b> are thick and closed, for 3D printing and cartoon hair.<br><b>Thin strips</b> are flat ribbons, for games and renders. They are too thin to print.</p><label>Thickness <input id="hairThick" type="range" min="0.4" max="2" step="0.05" value="1"></label>${H.o.skin ? '<p>It will follow the same rig as your character.</p>' : ''}`,
         [{ label: 'Cancel' }, { label: 'Thin strips', fn: () => { toMesh(H, 'strips', +document.querySelector('#hairThick').value); } }, { label: 'Solid locks', primary: true, fn: () => { toMesh(H, 'locks', +document.querySelector('#hairThick').value); } }]);
@@ -553,7 +625,7 @@ void hairCalc(){
 <div class="note">Length, Volume and Hang leave hair you have brushed alone.</div></div>
 <div class="sec"><h4>Color</h4><div class="btns">${COLORS.map(([n, a, b], i) => `<button class="btn sm" data-hb="col:${i}" title="${n}" aria-label="${n}" style="width:30px;background:linear-gradient(${a},${b})"></button>`).join('')}</div><div class="row"><label>Roots / tips</label><div class="duo"><input type="color" data-h="root" value="${p.root}"><input type="color" data-h="tip" value="${p.tip}"></div></div></div>
 <div class="sec"><h4>4. Movement</h4><div class="row"><label>Physics</label><input type="checkbox" data-h="on" ${p.on ? 'checked' : ''} style="justify-self:start"></div>${p.on ? row('stiff', 'Stiffness', 0, 1, .01, 'High keeps the style, low swings freely') + row('bounce', 'Bounce', 0, 1, .01) + row('grav', 'Gravity', 0, 3, .05) + row('wind', 'Wind', 0, 1, .01) + row('windDir', 'Wind from', 0, 360, 5) + `<div class="btns">${B('gust', 'Gust of wind')}${B('keep', 'Keep this shape', 0, 'Make the way it hangs right now the new style')}</div><div class="note">Move the model or play its animation to see it swing.${brush ? ' Physics waits while a brush is on.' : ''}</div>` : ''}</div>
-<div class="sec"><h4>Finish</h4><div class="btns">${B('mesh', 'Turn into a model…', 1, 'For printing, sculpting, OBJ, STL and GLB')}${B('hide', H.data.off ? 'Show live hair' : 'Hide live hair')}${B('del', 'Remove hair')}</div><div class="note">Live hair is saved in your scene. Exports only include it after you turn it into a model.</div></div>`;
+<div class="sec"><h4>Finish</h4><div class="btns">${B('mesh', 'Turn into a model…', 1, 'For printing, sculpting, OBJ, STL and GLB')}${B('nomad', 'Save for Nomad…', 1, 'A .glb with the strands and colors baked in')}${B('hide', H.data.off ? 'Show live hair' : 'Hide live hair')}${B('del', 'Remove hair')}</div><div class="note">Live hair is saved in your scene. Exports only include it after you turn it into a model.</div></div>`;
       } else h += `</div><div class="note">One click grows it on top of the head. You can comb, cut and move it afterwards.</div>`;
       el.innerHTML = h; el.scrollTop = top;
     }
@@ -568,6 +640,7 @@ void hairCalc(){
       else if (a === 'gust') { H.gust = 1; H.wake = 0; }
       else if (a === 'keep') { if (!H.P) return; const M = H.M; H.data.guides.forEach((g, i) => { const k = i * 12, m = new THREE.Matrix4().set(M[k], M[k + 3], M[k + 6], M[k + 9], M[k + 1], M[k + 4], M[k + 7], M[k + 10], M[k + 2], M[k + 5], M[k + 8], M[k + 11], 0, 0, 0, 1).invert(); for (let q = 1; q < K; q++) V().fromArray(H.P, (i * K + q) * 3).applyMatrix4(m).toArray(g.T, q * 3); g.c = 1; pack(g); }); H.fresh = true; children(H); save(H, 'Hair: keep shape'); api.toast('Kept. This is the new style.'); }
       else if (a === 'mesh') meshDialog(H);
+      else if (a === 'nomad') nomadDialog(H);
       else if (a === 'hide') { H.data.off = !H.data.off; H.fresh = true; save(H, H.data.off ? 'Hide hair' : 'Show hair'); render(); }
       else if (a === 'del') { api.stopTool(); const o = H.o; drop(o.id); api.setData(o, null); api.commit('Remove hair'); render(); }
     });
@@ -593,7 +666,7 @@ void hairCalc(){
     let hid = null;   // the green selection wires would show through the hair, so they are put away while this panel is open
     const wires = () => { const H = panel.isOpen && live.get(cur), n = H && !H.data.off ? H.o.node : null; if (hid && hid !== n) hid.children.forEach(c => { if (c.userData.overlay) c.visible = true; }); hid = n; if (n) n.children.forEach(c => { if (c.userData.overlay) c.visible = false; }); };
     api.on('frame', dt => { wires(); for (const H of live.values()) if (api.get(H.id) === H.o) tick(H, dt); else drop(H.id); });
-    this.debug = { live, applyLook, toMesh, setBrush, tick, LOOKS, setCur: id => { cur = id; }, panel, tool, change };
+    this.debug = { live, toNomad, bakeHair, bakeModel, applyLook, toMesh, setBrush, tick, LOOKS, setCur: id => { cur = id; }, panel, tool, change };
     window.__pwxHair = this.debug;
     return () => { for (const id of [...live.keys()]) drop(id); ring.remove(); delete window.__pwxHair; };
   }
